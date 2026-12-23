@@ -1,0 +1,143 @@
+export type UserRole = 'admin' | 'staff';
+
+export interface Profile {
+  id: string;
+  email: string;
+  full_name: string;
+  department: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CategoryGroupType = 'manh' | 'gia_cong' | 'nvl_phu' | 'tham_khao';
+
+export interface PriceCategory {
+  code: string;
+  name: string;
+  group_type: CategoryGroupType;
+  description: string;
+  sort_order: number;
+  active_version_id: string | null;
+  updated_at: string;
+}
+
+export interface DiffSummary {
+  added: number;
+  updated: number;
+  increased: number;
+  decreased: number;
+  removed: number;
+  unchanged: number;
+}
+
+export interface PriceVersion {
+  id: string;
+  category_code: string;
+  version_label: string;
+  effective_date: string;
+  source_filename: string;
+  source_storage_path: string | null;
+  notes: string;
+  item_count: number;
+  diff_summary: DiffSummary;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PriceItem {
+  id?: number;
+  version_id?: string;
+  category_code: string;
+  item_key: string;
+  sub_group: string;
+  section: string;
+  item_code: string;
+  item_name: string;
+  spec: string;
+  gsm: number | null;
+  width_cm: number | null;
+  unit: string;
+  currency: string;
+  worker_price: number | null;
+  leader_price: number | null;
+  sell_price: number | null;
+  secondary_price: number | null;
+  secondary_label: string;
+  prev_sell_price: number | null;
+  price_change_pct: number | null;
+  sheet_effective_date: string;
+  note: string;
+  search_text: string;
+  sort_order: number;
+}
+
+export interface PriceNote {
+  id?: number;
+  version_id?: string;
+  sub_group: string;
+  note_text: string;
+  sort_order: number;
+}
+
+export type DocGroup = 'manh_nvl' | 'gia_cong' | 'quy_dinh' | 'tham_khao';
+export type DocFileType = 'pdf' | 'image' | 'docx' | 'xlsx';
+
+export interface PriceDocument {
+  id: string;
+  title: string;
+  doc_group: DocGroup;
+  category_code: string | null;
+  file_name: string;
+  file_type: DocFileType;
+  mime_type: string;
+  file_size: number;
+  storage_path: string;
+  effective_date: string;
+  version_number: number;
+  is_latest: boolean;
+  description: string;
+  search_text: string;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface ParseWarning {
+  sheet: string;
+  row?: number;
+  level: 'warning' | 'error';
+  message: string;
+}
+
+export interface ParsedWorkbookResult {
+  categoryCode: string;
+  items: PriceItem[];
+  notes: PriceNote[];
+  warnings: ParseWarning[];
+  skippedHiddenSheets: string[];
+  parsedSheets: string[];
+  detectedEffectiveDate: string | null;
+}
+
+export interface DiffItemPreview {
+  status: 'added' | 'increased' | 'decreased' | 'unchanged' | 'removed';
+  item_key: string;
+  sub_group: string;
+  item_name: string;
+  spec: string;
+  old_price: number | null;
+  new_price: number | null;
+  change_pct: number | null;
+  unit: string;
+}
+
+export interface PriceHistoryPoint {
+  version_id: string;
+  version_label: string;
+  effective_date: string;
+  sell_price: number | null;
+  worker_price: number | null;
+  secondary_price: number | null;
+}

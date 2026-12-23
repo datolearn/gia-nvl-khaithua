@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bang Gia NVL Khai Thua",
+  "version": "1.0.0",
+  "identifier": "vn.khaithua.gianvl",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Bảng Giá NVL — Công ty TNHH Khải Thừa Việt Nam",
+        "width": 1360,
+        "height": 840,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["Vietnamese", "English"],
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4QkE0OUJEQ0MwMkZDRUIKUldUci9BTE12VW02K0pXZ255UnRkYk92OHEyRWUzWXdyVEtDU1FWSG5aOW82MjFBRmE4dkxxNVQK",
+      "endpoints": [
+        "https://github.com/datolearn/gia-nvl-khaithua/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

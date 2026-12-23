@@ -1,0 +1,744 @@
+import React, { useMemo, useState } from 'react';
+import {
+  UploadCloud,
+  FileSpreadsheet,
+  AlertTriangle,
+  CheckCircle2,
+  EyeOff,
+  Download,
+  TrendingUp,
+  TrendingDown,
+  PlusCircle,
+  MinusCircle,
+  Loader2,
+  Rocket,
+  Edit3,
+} from 'lucide-react';
+import type {
+  ParsedWorkbookResult,
+  PriceCategory,
+  PriceItem,
+  PriceNote,
+} from '@/types';
+import { parseExcelBuffer } from '@/lib/excelParsers';
+import { computePriceDiff } from '@/lib/diffEngine';
+import { downloadStandardExcelTemplate } from '@/lib/excelTemplates';
+import { publishNewPriceVersion } from '@/lib/dataService';
+import { buildSearchText, formatMoney, normalizeKeySegment } from '@/lib/text';
+
+interface UploadPublishTabProps {
+  categories: PriceCategory[];
+  itemsByVersion: Record<string, PriceItem[]>;
+  userId: string;
+  onPublished: (categoryCode: string) => Promise<void>;
+}
+
+const NVL_PHU_CODES = new Set(['nvl_quai', 'nvl_vkd_pe', 'nvl_opp']);
+
+interface QuickRow {
+  sub_group: string;
+  item_code: string;
+  item_name: string;
+  spec: string;
+  unit: string;
+  sell_price: string;
+  secondary_price: string;
+  secondary_label: string;
+  note: string;
+}
+
+export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
+  categories,
+  itemsByVersion,
+  userId,
+  onPublished,
+}) => {
+  const [categoryCode, setCategoryCode] = useState(categories[0]?.code ?? 'manh_xk');
+  const [mode, setMode] = useState<'excel' | 'quick'>('excel');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [parsed, setParsed] = useState<ParsedWorkbookResult | null>(null);
+  const [versionLabel, setVersionLabel] = useState('');
+  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [diffFilter, setDiffFilter] = useState<'changed' | 'all' | 'added' | 'increased' | 'decreased' | 'removed'>('changed');
+  const [publishing, setPublishing] = useState(false);
+  const [progressMsg, setProgressMsg] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Quick manual editor state (for Quai, VKD/PE, OPP)
+  const [quickRows, setQuickRows] = useState<QuickRow[]>([]);
+
+  const selectedCategory = useMemo(
+    () => categories.find((c) => c.code === categoryCode),
+    [categories, categoryCode]
+  );
+
+  const currentActiveItems = useMemo(() => {
+    const activeVerId = selectedCategory?.active_version_id;
+    return activeVerId ? itemsByVersion[activeVerId] ?? [] : [];
+  }, [selectedCategory, itemsByVersion]);
+
+  const handleCategoryChange = (code: string) => {
+    setCategoryCode(code);
+    setSelectedFile(null);
+    setParsed(null);
+    setError(null);
+    setSuccessMsg(null);
+    setMode('excel');
+  };
+
+  const openQuickEditor = () => {
+    setMode('quick');
+    setError(null);
+    setSuccessMsg(null);
+    setParsed(null);
+    setSelectedFile(null);
+
+    if (currentActiveItems.length > 0) {
+      setQuickRows(
+        currentActiveItems.map((it) => ({
+          sub_group: it.sub_group,
+          item_code: it.item_code,
+          item_name: it.item_name,
+          spec: it.spec,
+          unit: it.unit,
+          sell_price: it.sell_price !== null ? String(it.sell_price) : '',
+          secondary_price: it.secondary_price !== null ? String(it.secondary_price) : '',
+          secondary_label: it.secondary_label,
+          note: it.note,
+        }))
+      );
+    } else {
+      setQuickRows([
+        {
+          sub_group: selectedCategory?.name ?? '',
+          item_code: '1',
+          item_name: '',
+          spec: '',
+          unit: categoryCode === 'nvl_opp' ? 'đ/m²' : 'đ/kg',
+          sell_price: '',
+          secondary_price: '',
+          secondary_label: categoryCode === 'nvl_quai' ? 'Loại AB' : '',
+          note: '',
+        },
+      ]);
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    setEffectiveDate(today);
+    setVersionLabel(`Cập nhật ${today.split('-').reverse().join('/')}`);
+  };
+
+  const handleFilePicked = async (file: File | null) => {
+    if (!file) return;
+    setError(null);
+    setSuccessMsg(null);
+    setSelectedFile(file);
+
+    try {
+      const ab = await file.arrayBuffer();
+      const result = parseExcelBuffer(ab, categoryCode, file.name);
+      setParsed(result);
+      const eff = result.detectedEffectiveDate ?? new Date().toISOString().slice(0, 10);
+      setEffectiveDate(eff);
+      const dVN = eff.split('-').reverse().join('/');
+      setVersionLabel(`Bảng giá ${dVN}`);
+    } catch (err) {
+      setParsed(null);
+      setError(err instanceof Error ? err.message : 'Không đọc được file Excel này.');
+    }
+  };
+
+  const handlePreviewQuickRows = () => {
+    setError(null);
+    const items: PriceItem[] = [];
+    const seen = new Set<string>();
+    quickRows.forEach((r, idx) => {
+      const name = r.item_name.trim();
+      const sp = r.sell_price.trim() ? Number(r.sell_price.replace(/,/g, '')) : null;
+      const sec = r.secondary_price.trim() ? Number(r.secondary_price.replace(/,/g, '')) : null;
+      if (!name || (sp === null && sec === null)) return;
+
+      const sub = r.sub_group.trim() || selectedCategory?.name || '';
+      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(sub)}|${normalizeKeySegment(name)}|${normalizeKeySegment(r.spec || 'STD')}`;
+      let key = baseKey;
+      let dup = 2;
+      while (seen.has(key)) key = `${baseKey}_${dup++}`;
+      seen.add(key);
+
+      items.push({
+        category_code: categoryCode,
+        item_key: key,
+        sub_group: sub,
+        section: sub,
+        item_code: r.item_code.trim() || String(idx + 1),
+        item_name: name,
+        spec: r.spec.trim(),
+        gsm: null,
+        width_cm: null,
+        unit: r.unit.trim() || 'đ/kg',
+        currency: 'VND',
+        worker_price: null,
+        leader_price: null,
+        sell_price: sp,
+        secondary_price: sec,
+        secondary_label: r.secondary_label.trim(),
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: effectiveDate,
+        note: r.note.trim(),
+        search_text: buildSearchText(sub, r.item_code, name, r.spec, r.note),
+        sort_order: items.length + 1,
+      });
+    });
+
+    if (items.length === 0) {
+      setError('Vui lòng nhập ít nhất 1 mặt hàng có tên và đơn giá hợp lệ.');
+      return;
+    }
+
+    setParsed({
+      categoryCode,
+      items,
+      notes: [],
+      warnings: [],
+      skippedHiddenSheets: [],
+      parsedSheets: ['Nhập nhanh trong app'],
+      detectedEffectiveDate: effectiveDate,
+    });
+  };
+
+  const diffResult = useMemo(() => {
+    if (!parsed) return null;
+    return computePriceDiff(parsed.items, currentActiveItems);
+  }, [parsed, currentActiveItems]);
+
+  const filteredDiffRows = useMemo(() => {
+    if (!diffResult) return [];
+    if (diffFilter === 'all') return diffResult.diffRows;
+    if (diffFilter === 'changed') return diffResult.diffRows.filter((r) => r.status !== 'unchanged');
+    return diffResult.diffRows.filter((r) => r.status === diffFilter);
+  }, [diffResult, diffFilter]);
+
+  const handlePublish = async () => {
+    if (!parsed || !diffResult) return;
+    if (!versionLabel.trim()) {
+      setError('Vui lòng nhập tên phiên bản (VD: Bảng giá 15/12/2026).');
+      return;
+    }
+    setPublishing(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await publishNewPriceVersion({
+        categoryCode,
+        versionLabel: versionLabel.trim(),
+        effectiveDate,
+        sourceFile: selectedFile,
+        sourceFilename: selectedFile?.name ?? 'Nhập trực tiếp trong app',
+        items: diffResult.enrichedItems,
+        notes: parsed.notes as PriceNote[],
+        diffSummary: diffResult.summary,
+        userId,
+        onProgress: setProgressMsg,
+      });
+      await onPublished(categoryCode);
+      setSuccessMsg(
+        `Đã phát hành thành công "${versionLabel.trim()}" (${diffResult.enrichedItems.length.toLocaleString('vi-VN')} dòng) cho toàn công ty!`
+      );
+      setParsed(null);
+      setSelectedFile(null);
+      setProgressMsg('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Phát hành thất bại.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 max-w-6xl">
+      {/* Step 1: Choose Category & Upload */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex-1 min-w-[280px]">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1.5">
+              1. Chọn danh mục bảng giá cần cập nhật
+            </label>
+            <select
+              value={categoryCode}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
+            >
+              {categories.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {NVL_PHU_CODES.has(categoryCode) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => downloadStandardExcelTemplate(categoryCode, selectedCategory?.name ?? categoryCode)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  Tải Excel mẫu chuẩn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (mode === 'quick' ? setMode('excel') : openQuickEditor())}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    mode === 'quick'
+                      ? 'bg-blue-700 text-white border-blue-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Edit3 className="w-4 h-4" />
+                  {mode === 'quick' ? 'Chuyển sang Upload Excel' : 'Nhập/Sửa nhanh trên bảng'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {successMsg && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {/* Mode A: Upload Excel */}
+        {mode === 'excel' ? (
+          <label className="block border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-7 text-center bg-slate-50/70 hover:bg-blue-50/30 transition cursor-pointer">
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
+            />
+            <UploadCloud className="w-10 h-10 text-blue-600 mx-auto mb-2" />
+            <div className="text-sm font-bold text-slate-800">
+              {selectedFile ? selectedFile.name : 'Chọn file Excel (.xlsx) bảng giá mới để kiểm tra & đối chiếu'}
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              {NVL_PHU_CODES.has(categoryCode)
+                ? 'Hỗ trợ file Excel mẫu chuẩn (bấm nút "Tải Excel mẫu chuẩn" ở trên nếu chưa có).'
+                : 'Tải lên thẳng file Excel gốc của công ty — hệ thống tự động lọc bỏ các sheet ẩn nội bộ.'}
+            </p>
+          </label>
+        ) : (
+          /* Mode B: Quick Inline Entry Table for Quai / VKD / PE / OPP */
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600">
+                Chỉnh sửa trực tiếp số liệu (đã nạp sẵn bản hiện hành nếu có), sau đó bấm "Xem trước đối chiếu"
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setQuickRows((prev) => [
+                    ...prev,
+                    {
+                      sub_group: prev[prev.length - 1]?.sub_group ?? '',
+                      item_code: String(prev.length + 1),
+                      item_name: '',
+                      spec: '',
+                      unit: prev[prev.length - 1]?.unit ?? 'đ/kg',
+                      sell_price: '',
+                      secondary_price: '',
+                      secondary_label: prev[prev.length - 1]?.secondary_label ?? '',
+                      note: '',
+                    },
+                  ])
+                }
+                className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+              >
+                + Thêm dòng mới
+              </button>
+            </div>
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-80">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 sticky top-0 border-b border-slate-200">
+                  <tr>
+                    <th className="p-2 text-left">Nhóm</th>
+                    <th className="p-2 text-left">Tên mặt hàng (Việt - Trung)</th>
+                    <th className="p-2 text-left">Quy cách</th>
+                    <th className="p-2 text-left w-20">ĐVT</th>
+                    <th className="p-2 text-right w-28">Giá bán / Loại A</th>
+                    <th className="p-2 text-right w-28">Giá phụ / Loại AB</th>
+                    <th className="p-2 text-left w-24">Nhãn giá phụ</th>
+                    <th className="p-2 text-left">Ghi chú</th>
+                    <th className="p-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {quickRows.map((row, idx) => (
+                    <tr key={idx}>
+                      <td className="p-1.5">
+                        <input
+                          value={row.sub_group}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, sub_group: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.item_name}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, item_name: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded font-medium"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.spec}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, spec: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.unit}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="number"
+                          value={row.sell_price}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, sell_price: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-right font-mono"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="number"
+                          value={row.secondary_price}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, secondary_price: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-right font-mono"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.secondary_label}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, secondary_label: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.note}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, note: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setQuickRows((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handlePreviewQuickRows}
+                className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Xem trước đối chiếu (Preview Diff)
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Step 2: Dry-Run Preview Diff & Validation */}
+      {parsed && diffResult && (
+        <div className="bg-white rounded-2xl border border-blue-200 shadow-sm p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <FileSpreadsheet className="w-5 h-5 text-blue-700" />
+                2. Xem trước & Đối chiếu trước khi phát hành
+              </h3>
+              <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
+                <span>
+                  Đã đọc <strong>{parsed.parsedSheets.length} sheet</strong> ·{' '}
+                  <strong>{parsed.items.length.toLocaleString('vi-VN')} dòng giá</strong> ·{' '}
+                  <strong>{parsed.notes.length} ghi chú</strong>
+                </span>
+                {parsed.skippedHiddenSheets.length > 0 && (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-medium">
+                    <EyeOff className="w-3 h-3" />
+                    Đã tự động bỏ qua {parsed.skippedHiddenSheets.length} sheet ẩn (
+                    {parsed.skippedHiddenSheets.join(', ')})
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Version Metadata */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Tên phiên bản phát hành
+              </label>
+              <input
+                type="text"
+                value={versionLabel}
+                onChange={(e) => setVersionLabel(e.target.value)}
+                placeholder="VD: Bảng giá 15/12/2026"
+                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Ngày hiệu lực</label>
+              <input
+                type="date"
+                value={effectiveDate}
+                onChange={(e) => setEffectiveDate(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          {/* Warnings */}
+          {parsed.warnings.length > 0 && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-1.5">
+              <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                Phát hiện {parsed.warnings.length} cảnh báo / lỗi công thức trong file Excel:
+              </div>
+              <div className="max-h-28 overflow-y-auto space-y-1 text-xs text-amber-900/90">
+                {parsed.warnings.slice(0, 20).map((w, i) => (
+                  <div key={i}>
+                    <span className={w.level === 'error' ? 'font-bold text-red-700' : 'font-semibold'}>
+                      [{w.sheet}
+                      {w.row ? ` · Dòng ${w.row}` : ''}]
+                    </span>{' '}
+                    {w.message}
+                  </div>
+                ))}
+                {parsed.warnings.length > 20 && (
+                  <div className="italic">...và {parsed.warnings.length - 20} cảnh báo khác.</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Diff Summary Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200/80">
+              <div className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
+                <PlusCircle className="w-3.5 h-3.5" /> Mã mới
+              </div>
+              <div className="text-xl font-extrabold text-blue-900 mt-0.5">
+                {diffResult.summary.added.toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200/80">
+              <div className="text-[11px] text-rose-700 font-semibold flex items-center gap-1">
+                <TrendingUp className="w-3.5 h-3.5" /> Tăng giá
+              </div>
+              <div className="text-xl font-extrabold text-rose-900 mt-0.5">
+                {diffResult.summary.increased.toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200/80">
+              <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                <TrendingDown className="w-3.5 h-3.5" /> Giảm giá
+              </div>
+              <div className="text-xl font-extrabold text-emerald-900 mt-0.5">
+                {diffResult.summary.decreased.toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80">
+              <div className="text-[11px] text-amber-800 font-semibold flex items-center gap-1">
+                <MinusCircle className="w-3.5 h-3.5" /> Bị gỡ bỏ
+              </div>
+              <div className="text-xl font-extrabold text-amber-950 mt-0.5">
+                {diffResult.summary.removed.toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-100 border border-slate-200">
+              <div className="text-[11px] text-slate-600 font-semibold">Không đổi</div>
+              <div className="text-xl font-extrabold text-slate-800 mt-0.5">
+                {diffResult.summary.unchanged.toLocaleString('vi-VN')}
+              </div>
+            </div>
+          </div>
+
+          {/* Diff Detail Table */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['changed', 'Chỉ dòng thay đổi'],
+                    ['increased', 'Tăng giá'],
+                    ['decreased', 'Giảm giá'],
+                    ['added', 'Mới thêm'],
+                    ['removed', 'Bị gỡ'],
+                    ['all', 'Tất cả'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setDiffFilter(k)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                      diffFilter === k
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-slate-500">
+                Hiển thị tối đa 100 / {filteredDiffRows.length.toLocaleString('vi-VN')} dòng đối chiếu
+              </span>
+            </div>
+
+            <div className="border border-slate-200 rounded-xl max-h-72 overflow-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 sticky top-0 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Trạng thái</th>
+                    <th className="px-3 py-2 text-left">Nhóm</th>
+                    <th className="px-3 py-2 text-left">Hạng mục</th>
+                    <th className="px-3 py-2 text-right">Giá cũ</th>
+                    <th className="px-3 py-2 text-right">Giá mới</th>
+                    <th className="px-3 py-2 text-right">Biến động</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDiffRows.slice(0, 100).map((r, i) => (
+                    <tr key={`${r.item_key}_${i}`} className="hover:bg-slate-50">
+                      <td className="px-3 py-1.5">
+                        {r.status === 'added' && (
+                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">Mới</span>
+                        )}
+                        {r.status === 'increased' && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">Tăng</span>
+                        )}
+                        {r.status === 'decreased' && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Giảm</span>
+                        )}
+                        {r.status === 'removed' && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Gỡ bỏ</span>
+                        )}
+                        {r.status === 'unchanged' && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Giữ nguyên</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-slate-500">{r.sub_group}</td>
+                      <td className="px-3 py-1.5 font-medium text-slate-800">{r.item_name}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-slate-500">{formatMoney(r.old_price)}</td>
+                      <td className="px-3 py-1.5 text-right font-mono font-bold text-slate-900">
+                        {formatMoney(r.new_price)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono">
+                        {r.change_pct !== null ? (
+                          <span className={r.change_pct > 0 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold'}>
+                            {r.change_pct > 0 ? '+' : ''}
+                            {r.change_pct}%
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredDiffRows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-400">
+                        Không có dòng nào thuộc bộ lọc này.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Publish Action */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
+            <div className="text-xs text-slate-500">
+              {publishing ? (
+                <span className="inline-flex items-center gap-2 text-blue-700 font-semibold">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {progressMsg || 'Đang phát hành...'}
+                </span>
+              ) : (
+                <span>Sau khi bấm Phát hành, toàn bộ nhân viên sẽ nhận bảng giá mới ngay lập tức.</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handlePublish}
+              disabled={publishing || parsed.items.length === 0}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+            >
+              <Rocket className="w-4 h-4" />
+              Phát hành phiên bản mới ({parsed.items.length.toLocaleString('vi-VN')} dòng)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

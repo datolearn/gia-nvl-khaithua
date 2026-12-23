@@ -1,0 +1,90 @@
+/**
+ * Strip Vietnamese diacritics & normalize text for instant search across
+ * Vietnamese (with/without tones) and Chinese characters.
+ */
+export function removeVietnameseTones(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildSearchText(...parts: Array<string | number | null | undefined>): string {
+  const raw = parts
+    .filter((p) => p !== null && p !== undefined && String(p).trim() !== '')
+    .map((p) => String(p).trim())
+    .join(' ');
+  const normalized = removeVietnameseTones(raw);
+  return `${raw.toLowerCase()} | ${normalized}`;
+}
+
+export function normalizeKeySegment(str: string): string {
+  return removeVietnameseTones(str)
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toUpperCase()
+    .slice(0, 64);
+}
+
+export function formatMoney(
+  val: number | null | undefined,
+  currency: string = 'VND',
+  decimals?: number
+): string {
+  if (val === null || val === undefined || Number.isNaN(val)) return '—';
+  const hasFraction = !Number.isInteger(val);
+  const maxFrac = decimals !== undefined ? decimals : currency === 'USD' ? 2 : hasFraction ? 2 : 0;
+  const minFrac = decimals !== undefined ? decimals : currency === 'USD' && hasFraction ? 2 : 0;
+  return new Intl.NumberFormat('vi-VN', {
+    minimumFractionDigits: minFrac,
+    maximumFractionDigits: maxFrac,
+  }).format(val);
+}
+
+export function formatDateVN(isoDate: string | null | undefined): string {
+  if (!isoDate) return '—';
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  return isoDate;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/**
+ * Parse Vietnamese/Chinese date strings found in filenames or sheet headers:
+ * e.g., "15.12.26", "13.10.26", "8/9/26", "01.04.2026", "16/11/2026", "180324"
+ */
+export function extractDateFromText(text: string): string | null {
+  // Match dd.mm.yyyy or dd/mm/yyyy or dd,mm,yyyy or dd.mm.yy
+  const m = text.match(/(\d{1,2})[./,-](\d{1,2})[./,-](\d{2,4})/);
+  if (m) {
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    let year = parseInt(m[3], 10);
+    if (year < 100) year += 2000;
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2020 && year <= 2035) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  // Match 6-digit ddmmyy like 180324
+  const m6 = text.match(/\b(\d{2})(\d{2})(\d{2})\b/);
+  if (m6) {
+    const day = parseInt(m6[1], 10);
+    const month = parseInt(m6[2], 10);
+    const year = 2000 + parseInt(m6[3], 10);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2020 && year <= 2035) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}

@@ -1,0 +1,1101 @@
+import * as XLSX from 'xlsx';
+import type { ParsedWorkbookResult, ParseWarning, PriceItem, PriceNote } from '@/types';
+import { buildSearchText, extractDateFromText, normalizeKeySegment } from './text';
+
+function cellStr(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val).replace(/\r\n/g, '\n').trim();
+}
+
+function cellSingleLine(val: unknown): string {
+  return cellStr(val).replace(/\s+/g, ' ').trim();
+}
+
+function cellNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : null;
+  }
+  const s = String(val).trim();
+  if (!s || s === '-' || s.startsWith('#')) return null;
+  // Remove commas used as thousand separators (e.g. "28,700")
+  const cleaned = s.replace(/,/g, '').replace(/\s+/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function isErrorCell(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  return /^#(VALUE|REF|DIV\/0|NAME|N\/A|NUM)!?/i.test(val.trim());
+}
+
+function getVisibleSheets(wb: XLSX.WorkBook): {
+  visible: string[];
+  hidden: string[];
+} {
+  const meta = wb.Workbook?.Sheets ?? [];
+  const visible: string[] = [];
+  const hidden: string[] = [];
+
+  wb.SheetNames.forEach((name, idx) => {
+    const h = meta[idx]?.Hidden ?? 0;
+    if (h === 0) {
+      visible.push(name);
+    } else {
+      hidden.push(name);
+    }
+  });
+
+  return { visible, hidden };
+}
+
+function sheetToMatrix(ws: XLSX.WorkSheet): unknown[][] {
+  return XLSX.utils.sheet_to_json(ws, {
+    header: 1,
+    defval: null,
+    raw: true,
+  }) as unknown[][];
+}
+
+function friendlyManhSheetName(sheetName: string): string {
+  const s = sheetName.trim();
+  const map: Record<string, string> = {
+    '透明袋-trăng trong': 'Trắng trong (透明袋)',
+    '白 XXA': 'Trắng XXA (白 XXA)',
+    '白 XA': 'Trắng XA (白 XA)',
+    '白 NAS': 'Trắng NAS (白 NAS)',
+    '白NA': 'Trắng NA (白 NA)',
+    '白NDA': 'Trắng NDA (白 NDA)',
+    'NB+': 'Trắng NB+',
+    NS: 'Trắng NS',
+    '白色NB(50<60)g': 'Trắng NB (50<60g)',
+    '白色NB(60<70)g': 'Trắng NB (60<70g)',
+    '白色NB=,>70g': 'Trắng NB (≥70g)',
+    'DA.': 'Trắng DA',
+    'NC.': 'Trắng NC',
+    TB: 'Manh Trắng TB',
+    Sheet1: 'Manh Trắng TB',
+  };
+  return map[s] ?? s;
+}
+
+/**
+ * Parser 1: Manh PP Matrix (GIÁ MANH XK BAO+TÚI ST & giá manh trắng TB)
+ */
+function parseManhWorkbook(
+  wb: XLSX.WorkBook,
+  categoryCode: string,
+  filename: string
+): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  let detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    // Locate header row: gsm column + width column + price column
+    let headerRowIdx = -1;
+    let gsmCol = -1;
+    let widthCol = -1;
+    let priceCol = -1;
+    let sheetEffectiveDate = '';
+
+    for (let r = 0; r < Math.min(rows.length, 15); r++) {
+      const row = rows[r] ?? [];
+      for (let c = 0; c < Math.min(row.length, 12); c++) {
+        const text = cellSingleLine(row[c]).toLowerCase();
+        if (text.includes('克/m2') || text.includes('gm2') || text.includes('g/m2')) {
+          const next1 = cellSingleLine(row[c + 1]).toLowerCase();
+          const next2 = cellSingleLine(row[c + 2]).toLowerCase();
+          if (
+            (next1.includes('宽度') || next1.includes('rộng') || next1.includes('rong') || next1.includes('khổ')) &&
+            (next2.includes('卖价') || next2.includes('giá') || next2.includes('gia'))
+          ) {
+            headerRowIdx = r;
+            gsmCol = c;
+            widthCol = c + 1;
+            priceCol = c + 2;
+            sheetEffectiveDate = extractDateFromText(cellSingleLine(row[c + 2])) ?? '';
+            if (sheetEffectiveDate && (!detectedDate || sheetEffectiveDate > detectedDate)) {
+              detectedDate = sheetEffectiveDate;
+            }
+            break;
+          }
+        }
+      }
+      if (headerRowIdx >= 0) break;
+    }
+
+    if (headerRowIdx < 0) {
+      warnings.push({
+        sheet: sheetName,
+        level: 'warning',
+        message: 'Không tìm thấy dòng tiêu đề (克/m2 / Khổ rộng / Giá bán) — bỏ qua sheet này.',
+      });
+      continue;
+    }
+
+    // Grab title/subtitle notes above header
+    const subGroup =
+      categoryCode === 'manh_tb' && sheetName === 'Sheet1'
+        ? 'Manh Trắng TB'
+        : friendlyManhSheetName(sheetName);
+
+    const headerNotes: string[] = [];
+    for (let r = 0; r < headerRowIdx; r++) {
+      const line = (rows[r] ?? [])
+        .map((v) => cellSingleLine(v))
+        .filter(Boolean)
+        .join(' — ');
+      if (line) headerNotes.push(line);
+    }
+    if (headerNotes.length > 0) {
+      notes.push({
+        sub_group: subGroup,
+        note_text: headerNotes.join(' | '),
+        sort_order: notes.length + 1,
+      });
+    }
+
+    parsedSheets.push(sheetName);
+    const seenKeys = new Map<string, number>();
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const rawGsm = row[gsmCol];
+      const rawWidth = row[widthCol];
+      const rawPrice = row[priceCol];
+
+      if (isErrorCell(rawPrice) || isErrorCell(rawGsm) || isErrorCell(rawWidth)) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel ở dòng ${r + 1} (g/m²=${cellStr(rawGsm)}, rộng=${cellStr(rawWidth)}, giá=${cellStr(rawPrice)})`,
+        });
+        continue;
+      }
+
+      const gsm = cellNum(rawGsm);
+      const width = cellNum(rawWidth);
+      const price = cellNum(rawPrice);
+
+      if (gsm === null || width === null || price === null) continue;
+      if (gsm <= 0 || width <= 0 || price <= 0) continue;
+
+      const itemKey = `${normalizeKeySegment(subGroup)}|${gsm}|${width}`;
+      if (seenKeys.has(itemKey)) {
+        const prevIdx = seenKeys.get(itemKey)!;
+        const prevPrice = items[prevIdx].sell_price;
+        if (prevPrice !== price) {
+          warnings.push({
+            sheet: sheetName,
+            row: r + 1,
+            level: 'warning',
+            message: `Trùng quy cách khác giá ${subGroup} (${gsm} g/m² × ${width} cm): lấy giá ${price.toLocaleString('vi-VN')}đ (trước đó: ${prevPrice?.toLocaleString('vi-VN')}đ).`,
+          });
+        }
+        items[prevIdx].sell_price = price;
+        continue;
+      }
+
+      sortOrder += 1;
+      const spec = `${gsm} g/m² × Khổ ${width} cm`;
+      const itemName = `${subGroup} — ${gsm}g × ${width}cm`;
+      const item: PriceItem = {
+        category_code: categoryCode,
+        item_key: itemKey,
+        sub_group: subGroup,
+        section: `${gsm} g/m²`,
+        item_code: `${gsm}x${width}`,
+        item_name: itemName,
+        spec,
+        gsm,
+        width_cm: width,
+        unit: 'đ/kg',
+        currency: 'VND',
+        worker_price: null,
+        leader_price: null,
+        sell_price: price,
+        secondary_price: null,
+        secondary_label: '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: sheetEffectiveDate || detectedDate || '',
+        note: '',
+        search_text: buildSearchText(subGroup, sheetName, gsm, `${gsm}g`, `${gsm}gm2`, width, `${width}cm`, `${gsm}x${width}`),
+        sort_order: sortOrder,
+      };
+      seenKeys.set(itemKey, items.length);
+      items.push(item);
+    }
+  }
+
+  return {
+    categoryCode,
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 2: May túi nhà máy (ĐƠN GIÁ MAY TÚI NM)
+ */
+function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  const sheetLabels: Record<string, string> = {
+    'giá ống': 'Túi ống + Chắp sườn',
+    'Giá viền OK': 'Túi viền',
+    'túi khóa': 'Túi khóa',
+    'phụ trợ1': 'Công đoạn phụ may túi',
+  };
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    let headerRowIdx = -1;
+    let nameCol = 1;
+    let workerCol = 2;
+    let sellCol = 3;
+    let unitCol = 4;
+    let secondaryCol = -1;
+    let secondaryLabel = '';
+
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const row = rows[r] ?? [];
+      for (let c = 0; c < Math.min(row.length, 10); c++) {
+        const txt = cellSingleLine(row[c]).toLowerCase();
+        if (txt.includes('tên công đoạn') || txt.includes('工段')) {
+          headerRowIdx = r;
+          nameCol = c;
+          // Discover price columns to the right
+          for (let k = c + 1; k < Math.min(row.length, 10); k++) {
+            const h = cellSingleLine(row[k]).toLowerCase();
+            if (h.includes('đơn giá cn') || h.includes('工人')) workerCol = k;
+            else if (h.includes('giá bán') || h.includes('销售价')) sellCol = k;
+            else if (h.includes('đvt') || h.includes('越盾')) unitCol = k;
+            else if (h.includes('lục nam') || (k > unitCol && h.includes('đơn giá'))) {
+              secondaryCol = k;
+              secondaryLabel = cellSingleLine(row[k]);
+            }
+          }
+          break;
+        }
+      }
+      if (headerRowIdx >= 0) break;
+    }
+
+    if (headerRowIdx < 0) continue;
+
+    const subGroup = sheetLabels[sheetName.trim()] ?? sheetName.trim();
+    parsedSheets.push(sheetName);
+    let currentSection = '';
+    const seenKeys = new Set<string>();
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const col0 = cellSingleLine(row[0]);
+      const name = cellSingleLine(row[nameCol]);
+      const workerPrice = cellNum(row[workerCol]);
+      const sellPrice = cellNum(row[sellCol]);
+      const unit = cellSingleLine(row[unitCol]) || 'đ/túi';
+      const secondaryPrice = secondaryCol >= 0 ? cellNum(row[secondaryCol]) : null;
+
+      // Stop at signature footer
+      if (/người lập|quản lý|người duyệt|制表/i.test(`${col0} ${name}`)) continue;
+
+      // Section header (Roman numeral I, II, III, IV, V...)
+      if (/^[IVX]+\.?$/i.test(col0) && name && workerPrice === null && sellPrice === null) {
+        currentSection = `${col0}. ${name}`;
+        continue;
+      }
+
+      // Footnote / surcharge rule (no numeric price, meaningful Vietnamese/Chinese sentence)
+      if (workerPrice === null && sellPrice === null) {
+        const text = [col0, name].filter(Boolean).join(' ').trim();
+        if (text.length >= 12) {
+          notes.push({
+            sub_group: subGroup,
+            note_text: text,
+            sort_order: notes.length + 1,
+          });
+        }
+        continue;
+      }
+
+      if (!name) continue;
+
+      if (isErrorCell(row[workerCol]) || isErrorCell(row[sellCol])) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức tại dòng ${r + 1}: ${name}`,
+        });
+        continue;
+      }
+
+      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      let itemKey = baseKey;
+      let dup = 2;
+      while (seenKeys.has(itemKey)) {
+        itemKey = `${baseKey}_${dup++}`;
+      }
+      seenKeys.add(itemKey);
+
+      sortOrder += 1;
+      items.push({
+        category_code: 'may_tui_nm',
+        item_key: itemKey,
+        sub_group: subGroup,
+        section: currentSection,
+        item_code: col0,
+        item_name: name,
+        spec: '',
+        gsm: null,
+        width_cm: null,
+        unit,
+        currency: 'VND',
+        worker_price: workerPrice,
+        leader_price: null,
+        sell_price: sellPrice ?? workerPrice,
+        secondary_price: secondaryPrice,
+        secondary_label: secondaryPrice !== null ? secondaryLabel : '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note: '',
+        search_text: buildSearchText(subGroup, currentSection, col0, name, unit),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'may_tui_nm',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 3: May túi gia công ngoài (Đơn giá gc may túi - may ngoài)
+ */
+function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  let detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    let headerRowIdx = -1;
+    let nameCol = 1;
+    let activePriceCol = -1;
+    let prevPriceCol = -1;
+    let noteCol = -1;
+    let sheetDate = extractDateFromText(sheetName) ?? '';
+
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const row = rows[r] ?? [];
+      for (let c = 0; c < Math.min(row.length, 10); c++) {
+        const txt = cellSingleLine(row[c]).toLowerCase();
+        if (txt.includes('tên công đoạn') || txt.includes('工段')) {
+          headerRowIdx = r;
+          nameCol = c;
+          for (let k = c + 1; k < Math.min(row.length, 12); k++) {
+            const h = cellSingleLine(row[k]).toLowerCase();
+            if (h.includes('ghi chú') || h.includes('note')) {
+              noteCol = k;
+            } else if (h.includes('áp dụng') || h.includes('ad từ') || h.includes('áp ')) {
+              activePriceCol = k;
+              const d = extractDateFromText(cellSingleLine(row[k]));
+              if (d) sheetDate = d;
+            } else if (h.includes('giá cũ')) {
+              prevPriceCol = k;
+            }
+          }
+          break;
+        }
+      }
+      if (headerRowIdx >= 0) break;
+    }
+
+    if (headerRowIdx < 0 || activePriceCol < 0) continue;
+    if (sheetDate && (!detectedDate || sheetDate > detectedDate)) detectedDate = sheetDate;
+
+    const subGroup = sheetName.replace(/对比|01,04,2026/g, '').trim() || sheetName.trim();
+    parsedSheets.push(sheetName);
+    let currentSection = '';
+    const seenKeys = new Set<string>();
+
+    // Capture notes above header
+    for (let r = 0; r < headerRowIdx; r++) {
+      const line = (rows[r] ?? []).map((v) => cellSingleLine(v)).filter(Boolean).join(' ');
+      if (line.length > 20 && !/công ty tnhh/i.test(line)) {
+        notes.push({ sub_group: subGroup, note_text: line, sort_order: notes.length + 1 });
+      }
+    }
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const col0 = cellSingleLine(row[0]);
+      const name = cellSingleLine(row[nameCol]);
+      const sellPrice = cellNum(row[activePriceCol]);
+      const oldRefPrice = prevPriceCol >= 0 ? cellNum(row[prevPriceCol]) : null;
+      const rowNote = noteCol >= 0 ? cellSingleLine(row[noteCol]) : '';
+
+      if (/^[IVX]+\.?$/i.test(col0) && name && sellPrice === null) {
+        currentSection = `${col0}. ${name}`;
+        continue;
+      }
+
+      if (sellPrice === null) {
+        const text = [col0, name].filter(Boolean).join(' ').trim();
+        if (text.length >= 15 && !/người lập|quản lý/i.test(text)) {
+          notes.push({ sub_group: subGroup, note_text: text, sort_order: notes.length + 1 });
+        }
+        continue;
+      }
+
+      if (!name) continue;
+
+      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      let itemKey = baseKey;
+      let dup = 2;
+      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
+      seenKeys.add(itemKey);
+
+      sortOrder += 1;
+      items.push({
+        category_code: 'may_tui_ngoai',
+        item_key: itemKey,
+        sub_group: subGroup,
+        section: currentSection,
+        item_code: col0,
+        item_name: name,
+        spec: '',
+        gsm: null,
+        width_cm: null,
+        unit: 'đ/túi',
+        currency: 'VND',
+        worker_price: null,
+        leader_price: null,
+        sell_price: sellPrice,
+        secondary_price: oldRefPrice,
+        secondary_label: oldRefPrice !== null ? 'Giá cũ tham chiếu' : '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: sheetDate || detectedDate || '',
+        note: rowNote,
+        search_text: buildSearchText(subGroup, currentSection, col0, name, rowNote),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'may_tui_ngoai',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 4: Cắt manh túi (Đơn giá cắt manh túi)
+ */
+function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    let headerRowIdx = -1;
+    let prodCol = 1;
+    let specCol = 2;
+    let basePriceCol = 3;
+    let leaderCol = 4;
+    let workerCol = 5;
+    let sellCol = 6;
+    let unitCol = 7;
+
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const row = rows[r] ?? [];
+      for (let c = 0; c < Math.min(row.length, 10); c++) {
+        const txt = cellSingleLine(row[c]).toLowerCase();
+        if (txt.includes('sản phẩm') || txt.includes('产品名称')) {
+          headerRowIdx = r;
+          prodCol = c;
+          for (let k = c + 1; k < Math.min(row.length, 10); k++) {
+            const h = cellSingleLine(row[k]).toLowerCase();
+            if (h.includes('khổ') || h.includes('长度')) specCol = k;
+            else if (h.includes('tổ trưởng') || h.includes('组长')) leaderCol = k;
+            else if (h.includes('đơn giá cn') || (h.includes('cn') && !h.includes('bán'))) workerCol = k;
+            else if (h.includes('bán') || h.includes('销售')) sellCol = k;
+            else if (h.includes('đvt') || h.includes('单位')) unitCol = k;
+            else if (h.includes('đơn giá') && k < leaderCol) basePriceCol = k;
+          }
+          break;
+        }
+      }
+      if (headerRowIdx >= 0) break;
+    }
+
+    if (headerRowIdx < 0) continue;
+    parsedSheets.push(sheetName);
+    let lastProductName = '';
+    const seenKeys = new Set<string>();
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const col0 = cellSingleLine(row[0]);
+      const rawProd = cellSingleLine(row[prodCol]);
+      const spec = cellSingleLine(row[specCol]);
+      const basePrice = cellNum(row[basePriceCol]);
+      const leaderPrice = cellNum(row[leaderCol]);
+      const workerPrice = cellNum(row[workerCol]);
+      const sellPrice = cellNum(row[sellCol]);
+      const unit = cellSingleLine(row[unitCol]) || 'đ/cái';
+
+      if (/người lập|giám đốc|制表/i.test(`${col0} ${rawProd}`)) continue;
+
+      if (basePrice === null && workerPrice === null && sellPrice === null) {
+        const text = [col0, rawProd, spec].filter(Boolean).join(' ').trim();
+        if (text.length >= 12) {
+          notes.push({ sub_group: 'Cắt manh túi', note_text: text, sort_order: notes.length + 1 });
+        }
+        continue;
+      }
+
+      if (rawProd) {
+        lastProductName = rawProd;
+      }
+      const productName = rawProd || lastProductName;
+      if (!productName) continue;
+
+      const fullSpec = spec ? `Khổ ${spec} cm` : '';
+      let baseKey = `CAT_MANH|${normalizeKeySegment(productName)}|${normalizeKeySegment(spec || 'DEFAULT')}`;
+      let itemKey = baseKey;
+      let dup = 2;
+      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
+      seenKeys.add(itemKey);
+
+      sortOrder += 1;
+      items.push({
+        category_code: 'cat_manh',
+        item_key: itemKey,
+        sub_group: 'Cắt manh túi',
+        section: productName.split(' ')[0] ? (spec ? productName : 'Công đoạn khác') : '',
+        item_code: col0,
+        item_name: productName,
+        spec: fullSpec,
+        gsm: null,
+        width_cm: null,
+        unit,
+        currency: 'VND',
+        worker_price: workerPrice ?? basePrice,
+        leader_price: leaderPrice,
+        sell_price: sellPrice ?? workerPrice ?? basePrice,
+        secondary_price: basePrice,
+        secondary_label: basePrice !== null && basePrice !== workerPrice ? 'ĐG cơ bản' : '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note: '',
+        search_text: buildSearchText('Cắt manh', productName, fullSpec, spec, unit),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'cat_manh',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 5: Cắt quai túi (cắt quai)
+ */
+function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    let headerRowIdx = -1;
+    let nameCol = 1;
+    let baseCol = 2;
+    let leaderCol = 5;
+    let workerCol = 6;
+    let sellCol = 7;
+
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const row = rows[r] ?? [];
+      for (let c = 0; c < Math.min(row.length, 10); c++) {
+        const txt = cellSingleLine(row[c]).toLowerCase();
+        if (txt.includes('nội dung') || txt.includes('内容')) {
+          headerRowIdx = r;
+          nameCol = c;
+          for (let k = c + 1; k < Math.min(row.length, 10); k++) {
+            const h = cellSingleLine(row[k]).toLowerCase();
+            if (h.includes('tổ trưởng')) leaderCol = k;
+            else if (h.includes('đơn giá cn')) workerCol = k;
+            else if (h.includes('bán') || h.includes('销售')) sellCol = k;
+            else if (h.includes('đơn giá') && k < leaderCol) baseCol = k;
+          }
+          break;
+        }
+      }
+      if (headerRowIdx >= 0) break;
+    }
+
+    if (headerRowIdx < 0) continue;
+    parsedSheets.push(sheetName);
+    let currentSection = 'Máy tự động cắt quai';
+    const seenKeys = new Set<string>();
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const col0 = cellSingleLine(row[0]);
+      const name = cellSingleLine(row[nameCol]);
+      const basePrice = cellNum(row[baseCol]);
+      const leaderPrice = cellNum(row[leaderCol]);
+      const workerPrice = cellNum(row[workerCol]);
+      const sellPrice = cellNum(row[sellCol]);
+
+      if (/người lập|quản lý|người duyệt|制表/i.test(`${col0} ${name}`)) continue;
+
+      if (basePrice === null && workerPrice === null && sellPrice === null) {
+        const text = [col0, name].filter(Boolean).join(' ').trim();
+        if (/các loại khác|其他的工段/i.test(text)) {
+          currentSection = text;
+        } else if (text.length >= 10) {
+          notes.push({ sub_group: 'Cắt quai túi', note_text: text, sort_order: notes.length + 1 });
+        }
+        continue;
+      }
+
+      if (!name) continue;
+      let baseKey = `CAT_QUAI|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      let itemKey = baseKey;
+      let dup = 2;
+      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
+      seenKeys.add(itemKey);
+
+      const unit = /giờ/i.test(name) ? 'đ/giờ' : 'đ/cái';
+      sortOrder += 1;
+      items.push({
+        category_code: 'cat_quai',
+        item_key: itemKey,
+        sub_group: currentSection,
+        section: currentSection,
+        item_code: col0,
+        item_name: name,
+        spec: '',
+        gsm: null,
+        width_cm: null,
+        unit,
+        currency: 'VND',
+        worker_price: workerPrice ?? basePrice,
+        leader_price: leaderPrice,
+        sell_price: sellPrice ?? workerPrice ?? basePrice,
+        secondary_price: basePrice,
+        secondary_label: basePrice !== null && basePrice !== workerPrice ? 'ĐG cơ bản' : '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note: '',
+        search_text: buildSearchText('Cắt quai', currentSection, name, unit),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'cat_quai',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 6: Thùng Carton 5 lớp (Bảng tính thùng carton)
+ */
+function parseThungCarton(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+
+    let headerRowIdx = -1;
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const row = rows[r] ?? [];
+      if (row.some((v) => /số pc\/thùng|rộng/i.test(cellSingleLine(v)))) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+    if (headerRowIdx < 0) continue;
+    parsedSheets.push(sheetName);
+
+    // Formula note in row 0
+    const formulaLine = cellSingleLine(rows[0]?.[0]);
+    if (formulaLine) {
+      notes.push({ sub_group: sheetName.trim(), note_text: formulaLine, sort_order: 1 });
+    }
+
+    for (let r = headerRowIdx + 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const stt = cellSingleLine(row[0]);
+      const pcLabel = cellSingleLine(row[2]);
+      if (!pcLabel || !/pc/i.test(pcLabel)) continue;
+
+      const w = cellNum(row[3]);
+      const l = cellNum(row[4]);
+      const h = cellNum(row[5]);
+      const m2 = cellNum(row[6]);
+      const pricePerM2 = cellNum(row[7]);
+      const boxVat = cellNum(row[9]);
+      const labor = cellNum(row[10]);
+      const totalPerBag = cellNum(row[15]);
+
+      if (isErrorCell(row[9]) || isErrorCell(row[15]) || (row[8] === 'x')) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Dòng ${r + 1} (${pcLabel}) bị lỗi công thức Excel (#VALUE! hoặc giá trị "x") — tạm tính lại từ m² × đơn giá.`,
+        });
+      }
+
+      // Compute fallback if Excel had #VALUE!
+      let computedTotalPerBag = totalPerBag;
+      let computedBoxVat = boxVat;
+      const qtyNum = cellNum(row[12]) ?? cellNum(pcLabel.replace(/[^\d.]/g, ''));
+      if (computedBoxVat === null && m2 !== null && pricePerM2 !== null) {
+        computedBoxVat = Math.round(m2 * pricePerM2 * 1.1);
+      }
+      if (computedTotalPerBag === null && computedBoxVat !== null && labor !== null && qtyNum) {
+        computedTotalPerBag = Math.round((computedBoxVat + labor) / qtyNum + 10);
+      }
+
+      const spec = `${w ?? '?'}m × ${l ?? '?'}m × ${h ?? '?'}m (${m2 ? m2.toFixed(3) : '?'} m²)`;
+      sortOrder += 1;
+      items.push({
+        category_code: 'thung_carton',
+        item_key: `CARTON_${normalizeKeySegment(sheetName)}|${normalizeKeySegment(pcLabel)}`,
+        sub_group: `Thùng Carton ${sheetName.trim()}`,
+        section: 'Đóng gói thùng carton',
+        item_code: stt,
+        item_name: `Thùng ${pcLabel}`,
+        spec,
+        gsm: null,
+        width_cm: null,
+        unit: 'đ/túi',
+        currency: 'VND',
+        worker_price: labor !== null ? Math.round(labor) : null,
+        leader_price: null,
+        sell_price: computedTotalPerBag !== null ? Math.round(computedTotalPerBag) : null,
+        secondary_price: computedBoxVat !== null ? Math.round(computedBoxVat) : null,
+        secondary_label: 'Vỏ thùng (có VAT)',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note: `Đơn giá giấy: ${pricePerM2?.toLocaleString('vi-VN') ?? '?'} đ/m² · Băng dính: 10đ/túi`,
+        search_text: buildSearchText('Thùng carton', sheetName, pcLabel, spec),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'thung_carton',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 7: Chi phí LCL & Air Shipment
+ */
+function parseChiPhiXNK(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (!rows.length) continue;
+    parsedSheets.push(sheetName);
+
+    let currentGroup = 'AIR SHIPMENT';
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const col0 = cellSingleLine(row[0]);
+      const col1 = cellSingleLine(row[1]);
+      if (/air shipment/i.test(col1)) {
+        currentGroup = 'AIR SHIPMENT';
+        continue;
+      }
+      if (/lcl shipment/i.test(col1)) {
+        currentGroup = 'LCL SHIPMENT';
+        continue;
+      }
+      if (!/^\d+$/.test(col0) || !col1) continue;
+
+      const currency = cellSingleLine(row[2]) || 'USD';
+      const rawFee = row[3];
+      const feeNum = cellNum(rawFee);
+      const feeText = feeNum === null ? cellSingleLine(rawFee) : '';
+      const unit = cellSingleLine(row[4]) || 'per shipment';
+      const note = [feeText, cellSingleLine(row[5])].filter(Boolean).join(' · ');
+
+      sortOrder += 1;
+      items.push({
+        category_code: 'chi_phi_xnk',
+        item_key: `XNK|${normalizeKeySegment(currentGroup)}|${normalizeKeySegment(col1)}`,
+        sub_group: currentGroup,
+        section: currentGroup,
+        item_code: col0,
+        item_name: col1,
+        spec: unit,
+        gsm: null,
+        width_cm: null,
+        unit: `${currency} / ${unit}`,
+        currency,
+        worker_price: null,
+        leader_price: null,
+        sell_price: feeNum,
+        secondary_price: null,
+        secondary_label: '',
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note,
+        search_text: buildSearchText(currentGroup, col1, currency, unit, note),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode: 'chi_phi_xnk',
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Parser 8: Standard NVL phụ trợ Excel Template (Quai, VKD & Bóng PE, Màng OPP)
+ * Columns: Nhóm | Mã/STT | Tên mặt hàng (Việt-Trung) | Quy cách | Đơn vị | Giá bán (hoặc Loại A) | Giá phụ (VD: Loại AB / Giá CN) | Nhãn giá phụ | Ghi chú
+ */
+function parseStandardTemplate(
+  wb: XLSX.WorkBook,
+  categoryCode: string,
+  filename: string
+): ParsedWorkbookResult {
+  const { visible, hidden } = getVisibleSheets(wb);
+  const items: PriceItem[] = [];
+  const notes: PriceNote[] = [];
+  const warnings: ParseWarning[] = [];
+  const parsedSheets: string[] = [];
+  const detectedDate = extractDateFromText(filename);
+  let sortOrder = 0;
+
+  for (const sheetName of visible) {
+    const ws = wb.Sheets[sheetName];
+    const rows = sheetToMatrix(ws);
+    if (rows.length < 2) continue;
+
+    // Check if this is a "Ghi chú" sheet
+    if (/ghi chú|quy định|notes/i.test(sheetName)) {
+      for (let r = 1; r < rows.length; r++) {
+        const sub = cellSingleLine(rows[r]?.[0]) || 'Chung';
+        const txt = cellSingleLine(rows[r]?.[1] ?? rows[r]?.[0]);
+        if (txt) notes.push({ sub_group: sub, note_text: txt, sort_order: notes.length + 1 });
+      }
+      continue;
+    }
+
+    parsedSheets.push(sheetName);
+    const seenKeys = new Set<string>();
+
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const subGroup = cellSingleLine(row[0]) || sheetName.trim();
+      const itemCode = cellSingleLine(row[1]);
+      const itemName = cellSingleLine(row[2]);
+      const spec = cellSingleLine(row[3]);
+      const unit = cellSingleLine(row[4]) || 'đ/kg';
+      const sellPrice = cellNum(row[5]);
+      const secondaryPrice = cellNum(row[6]);
+      const secondaryLabel = cellSingleLine(row[7]);
+      const note = cellSingleLine(row[8]);
+
+      if (!itemName) continue;
+      if (sellPrice === null && secondaryPrice === null) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'warning',
+          message: `Dòng ${r + 1} (${itemName}) không có đơn giá hợp lệ — đã bỏ qua.`,
+        });
+        continue;
+      }
+
+      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(itemName)}|${normalizeKeySegment(spec || 'STD')}`;
+      let itemKey = baseKey;
+      let dup = 2;
+      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
+      seenKeys.add(itemKey);
+
+      sortOrder += 1;
+      items.push({
+        category_code: categoryCode,
+        item_key: itemKey,
+        sub_group: subGroup,
+        section: subGroup,
+        item_code: itemCode,
+        item_name: itemName,
+        spec,
+        gsm: null,
+        width_cm: null,
+        unit,
+        currency: 'VND',
+        worker_price: null,
+        leader_price: null,
+        sell_price: sellPrice,
+        secondary_price: secondaryPrice,
+        secondary_label: secondaryLabel,
+        prev_sell_price: null,
+        price_change_pct: null,
+        sheet_effective_date: detectedDate ?? '',
+        note,
+        search_text: buildSearchText(subGroup, itemCode, itemName, spec, unit, note),
+        sort_order: sortOrder,
+      });
+    }
+  }
+
+  return {
+    categoryCode,
+    items,
+    notes,
+    warnings,
+    skippedHiddenSheets: hidden,
+    parsedSheets,
+    detectedEffectiveDate: detectedDate,
+  };
+}
+
+/**
+ * Main Entrypoint: Parse an Excel ArrayBuffer for the chosen category
+ */
+export function parseExcelBuffer(
+  buffer: ArrayBuffer,
+  categoryCode: string,
+  filename: string
+): ParsedWorkbookResult {
+  const wb = XLSX.read(buffer, { type: 'array' });
+
+  switch (categoryCode) {
+    case 'manh_xk':
+    case 'manh_tb':
+      return parseManhWorkbook(wb, categoryCode, filename);
+    case 'may_tui_nm':
+      return parseMayTuiNM(wb, filename);
+    case 'may_tui_ngoai':
+      return parseMayTuiNgoai(wb, filename);
+    case 'cat_manh':
+      return parseCatManh(wb, filename);
+    case 'cat_quai':
+      return parseCatQuai(wb, filename);
+    case 'thung_carton':
+      return parseThungCarton(wb, filename);
+    case 'chi_phi_xnk':
+      return parseChiPhiXNK(wb, filename);
+    default:
+      return parseStandardTemplate(wb, categoryCode, filename);
+  }
+}
