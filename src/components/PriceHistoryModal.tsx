@@ -48,6 +48,15 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
     };
   }, [item]);
 
+  useEffect(() => {
+    if (!item) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [item, onClose]);
+
   if (!item) return null;
 
   const hasWorkerPrice = history.some((h) => h.worker_price !== null);

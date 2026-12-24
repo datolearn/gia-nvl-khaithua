@@ -177,6 +177,18 @@ export const App: React.FC = () => {
     bootstrapSession();
   }, [bootstrapSession]);
 
+  // Ergonomic desktop shortcuts: Alt+1/2/3 to switch main tabs
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!e.altKey || !profile) return;
+      if (e.key === '1') setActiveTab('lookup');
+      else if (e.key === '2') setActiveTab('documents');
+      else if (e.key === '3' && profile.role === 'admin') setActiveTab('admin');
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [profile]);
+
   const handleLoadVersionData = useCallback(async (versionId: string) => {
     try {
       const [items, notes] = await Promise.all([
@@ -356,6 +368,28 @@ export const App: React.FC = () => {
 
       {/* Per-item Price History Chart Modal */}
       <PriceHistoryModal item={historyItem} onClose={() => setHistoryItem(null)} />
+
+      {/* Desktop Status Footer Bar */}
+      <footer className="h-7 bg-slate-900/95 text-slate-400 border-t border-slate-800 px-4 flex items-center justify-between text-[11px] shrink-0 select-none">
+        <div className="flex items-center gap-3">
+          <span>
+            {isOffline ? 'Chế độ Offline (Cache)' : 'Đã kết nối Cloud'}
+            {lastSyncedAt ? ` · Đồng bộ: ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+          </span>
+          <span className="hidden md:inline text-slate-600">|</span>
+          <span className="hidden md:inline">
+            {Object.values(itemsByVersion).reduce((sum, arr) => sum + arr.length, 0).toLocaleString('vi-VN')} dòng giá trong bộ nhớ
+          </span>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="hidden lg:inline">
+            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Ctrl+K</kbd> Tìm ·{' '}
+            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
+            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
+          </span>
+          <span className="text-slate-500 font-mono">v1.0.3</span>
+        </div>
+      </footer>
     </div>
   );
 };

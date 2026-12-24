@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import {
@@ -41,6 +41,15 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+
+  useEffect(() => {
+    if (!activeDoc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveDoc(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeDoc]);
 
   const filteredDocs = useMemo(() => {
     const tokens = removeVietnameseTones(query).split(/\s+/).filter(Boolean);
