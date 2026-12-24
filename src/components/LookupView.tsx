@@ -161,7 +161,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [selectedSubGroup, setSelectedSubGroup] = useState<string>('ALL');
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [selectedGsm, setSelectedGsm] = useState<string>('ALL');
-  const [selectedWidth, setSelectedWidth] = useState<string>('ALL');
+  const [selectedWidths, setSelectedWidths] = useState<string[]>([]);
+  const [widthMenuOpen, setWidthMenuOpen] = useState(false);
+  const [widthFilterText, setWidthFilterText] = useState('');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [sortField, setSortField] = useState<SortField>('default');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -170,6 +172,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [cartonPreset, setCartonPreset] = useState<CartonPresetInput | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const widthMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.code === selectedCategoryCode) ?? categories[0],
@@ -189,7 +192,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
     setSelectedSubGroup('ALL');
     setSelectedSection('ALL');
     setSelectedGsm('ALL');
-    setSelectedWidth('ALL');
+    setSelectedWidths([]);
+    setWidthMenuOpen(false);
+    setWidthFilterText('');
     setSortField('default');
     setSortDir('asc');
     setShowNotes(false);
@@ -224,6 +229,31 @@ export const LookupView: React.FC<LookupViewProps> = ({
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [searchQuery]);
+
+  // Close width multi-select popover on outside click or Escape
+  useEffect(() => {
+    if (!widthMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (widthMenuRef.current && !widthMenuRef.current.contains(e.target as Node)) {
+        setWidthMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWidthMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [widthMenuOpen]);
+
+  const toggleWidthOption = (w: string) => {
+    setSelectedWidths((prev) =>
+      prev.includes(w) ? prev.filter((item) => item !== w) : [...prev, w].sort((a, b) => Number(a) - Number(b))
+    );
+  };
 
   const currentVersion = useMemo(
     () => categoryVersions.find((v) => v.id === selectedVersionId) ?? null,
@@ -316,7 +346,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
         if (selectedSubGroup !== 'ALL' && item.sub_group !== selectedSubGroup) return false;
         if (isManhCategory) {
           if (selectedGsm !== 'ALL' && String(item.gsm) !== selectedGsm) return false;
-          if (selectedWidth !== 'ALL' && String(item.width_cm) !== selectedWidth) return false;
+          if (selectedWidths.length > 0 && !selectedWidths.includes(String(item.width_cm))) return false;
         } else if (selectedSection !== 'ALL' && item.section !== selectedSection) {
           return false;
         }
@@ -340,7 +370,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       if (bv === null) return -1;
       return sortDir === 'asc' ? Number(av) - Number(bv) : Number(bv) - Number(av);
     });
-  }, [sourceItems, deferredQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidth, sortField, sortDir]);
+  }, [sourceItems, deferredQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidths, sortField, sortDir]);
 
   const priceStats = useMemo(() => {
     if (filteredItems.length < 2 || filteredItems.length > 1000) return null;
@@ -370,7 +400,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
     showManhLayout &&
     selectedSubGroup !== 'ALL' &&
     selectedGsm !== 'ALL' &&
-    selectedWidth !== 'ALL' &&
+    selectedWidths.length === 1 &&
     filteredItems.length === 1
       ? filteredItems[0]
       : null;
@@ -394,14 +424,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
     selectedSubGroup !== 'ALL' ||
     selectedSection !== 'ALL' ||
     selectedGsm !== 'ALL' ||
-    selectedWidth !== 'ALL' ||
+    selectedWidths.length > 0 ||
     searchQuery.trim() !== '';
 
   const resetAllFilters = () => {
     setSelectedSubGroup('ALL');
     setSelectedSection('ALL');
     setSelectedGsm('ALL');
-    setSelectedWidth('ALL');
+    setSelectedWidths([]);
+    setWidthMenuOpen(false);
+    setWidthFilterText('');
     setSearchQuery('');
     setSortField('default');
   };
@@ -700,7 +732,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                         onClick={() => {
                           setSelectedSubGroup('ALL');
                           setSelectedGsm('ALL');
-                          setSelectedWidth('ALL');
+                          setSelectedWidths([]);
                         }}
                         className={`px-2 py-0.5 rounded-md text-[11.5px] font-semibold transition cursor-pointer ${
                           selectedSubGroup === 'ALL'
@@ -717,7 +749,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           onClick={() => {
                             setSelectedSubGroup(sg.name);
                             setSelectedGsm('ALL');
-                            setSelectedWidth('ALL');
+                            setSelectedWidths([]);
                           }}
                           title={sg.name}
                           className={`px-2 py-0.5 rounded-md text-[11.5px] font-semibold transition cursor-pointer ${
@@ -740,7 +772,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       value={selectedGsm}
                       onChange={(e) => {
                         setSelectedGsm(e.target.value);
-                        setSelectedWidth('ALL');
+                        setSelectedWidths([]);
                       }}
                       className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-700 font-semibold focus:outline-none focus:border-blue-600 cursor-pointer"
                     >
@@ -752,18 +784,122 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       ))}
                     </select>
 
-                    <select
-                      value={selectedWidth}
-                      onChange={(e) => setSelectedWidth(e.target.value)}
-                      className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-700 font-semibold focus:outline-none focus:border-blue-600 cursor-pointer"
-                    >
-                      <option value="ALL">Khổ rộng: Tất cả (cm)</option>
-                      {widthOptions.map((w) => (
-                        <option key={w} value={String(w)}>
-                          Khổ {w} cm
-                        </option>
-                      ))}
-                    </select>
+                    {/* Multi-Select Khổ rộng (cm) Popover */}
+                    <div ref={widthMenuRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setWidthMenuOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1 border font-semibold transition cursor-pointer ${
+                          selectedWidths.length > 0
+                            ? 'bg-blue-50 border-blue-500 text-blue-800'
+                            : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        <span>
+                          {selectedWidths.length === 0
+                            ? 'Khổ rộng: Tất cả (cm)'
+                            : selectedWidths.length <= 3
+                            ? `Khổ: ${selectedWidths.join(', ')} cm`
+                            : `Khổ rộng: Đã chọn ${selectedWidths.length} khổ`}
+                        </span>
+                        <ChevronDown className={`w-3.5 h-3.5 transition ${widthMenuOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {widthMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 z-40 w-[300px] bg-white rounded-xl border border-slate-300 shadow-xl p-2.5 space-y-2">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={widthFilterText}
+                              onChange={(e) => setWidthFilterText(e.target.value)}
+                              placeholder="Tìm nhanh khổ (VD: 50, 60)..."
+                              className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-600"
+                            />
+                            {widthFilterText && (
+                              <button
+                                type="button"
+                                onClick={() => setWidthFilterText('')}
+                                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] px-0.5">
+                            <span className="text-slate-500">
+                              Chọn nhiều khổ ({selectedWidths.length}/{widthOptions.length})
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {selectedWidths.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedWidths([])}
+                                  className="text-rose-600 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Bỏ chọn hết
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setWidthMenuOpen(false)}
+                                className="px-2 py-0.5 rounded bg-blue-700 text-white font-semibold hover:bg-blue-800 cursor-pointer"
+                              >
+                                Xong
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="max-h-52 overflow-y-auto grid grid-cols-4 gap-1.5 pt-1 border-t border-slate-100">
+                            {widthOptions
+                              .filter((w) => !widthFilterText.trim() || String(w).includes(widthFilterText.trim()))
+                              .map((w) => {
+                                const key = String(w);
+                                const active = selectedWidths.includes(key);
+                                return (
+                                  <button
+                                    key={w}
+                                    type="button"
+                                    onClick={() => toggleWidthOption(key)}
+                                    className={`px-1.5 py-1.5 rounded-lg text-xs font-mono font-bold border transition cursor-pointer flex items-center justify-center gap-1 ${
+                                      active
+                                        ? 'bg-blue-700 text-white border-blue-700 shadow-2xs'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3 shrink-0" />}
+                                    <span>{w}</span>
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Removable Selected-Width Chips */}
+                    {selectedWidths.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {selectedWidths.slice(0, 6).map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => toggleWidthOption(w)}
+                            title="Bấm để bỏ khổ này"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 hover:bg-rose-100 hover:text-rose-700 text-[11px] font-bold transition cursor-pointer"
+                          >
+                            <span>{w} cm</span>
+                            <X className="w-3 h-3" />
+                          </button>
+                        ))}
+                        {selectedWidths.length > 6 && (
+                          <span className="text-[11px] font-semibold text-blue-700">
+                            +{selectedWidths.length - 6} khổ
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {hasActiveFilters && (
                       <button
