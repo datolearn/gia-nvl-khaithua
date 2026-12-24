@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, Mail, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { loginIdToEmail } from '@/lib/text';
 
 interface LoginScreenProps {
   externalError?: string | null;
@@ -8,7 +9,7 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSuccess }) => {
-  const [email, setEmail] = useState('');
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -20,14 +21,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
     setLoading(true);
     try {
       const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
+        email: loginIdToEmail(loginId),
         password,
       });
       if (signInError) {
         if (signInError.message.toLowerCase().includes('banned')) {
           setError('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản trị viên công ty.');
         } else if (signInError.message.toLowerCase().includes('invalid login')) {
-          setError('Email hoặc mật khẩu không chính xác.');
+          setError('ID đăng nhập hoặc mật khẩu không chính xác.');
         } else {
           setError(signInError.message);
         }
@@ -68,17 +69,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Email tài khoản công ty
+              ID tài khoản (hoặc Email)
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="email"
+                type="text"
                 required
                 autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nhanvien@khaithua.vn"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+                placeholder="VD: DAN_XNK"
                 className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 transition"
               />
             </div>

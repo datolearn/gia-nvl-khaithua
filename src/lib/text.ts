@@ -1,3 +1,22 @@
+export const INTERNAL_LOGIN_DOMAIN = 'khaithua.vn';
+
+/**
+ * Allow users to log in with a simple company ID (e.g. "DAN_XNK") or a full email.
+ */
+export function loginIdToEmail(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (trimmed.includes('@')) return trimmed.toLowerCase();
+  return `${trimmed.replace(/\s+/g, '_').toLowerCase()}@${INTERNAL_LOGIN_DOMAIN}`;
+}
+
+export function displayLoginId(email: string, username?: string | null): string {
+  if (username && username.trim()) return username.trim();
+  if (email.endsWith(`@${INTERNAL_LOGIN_DOMAIN}`)) {
+    return email.slice(0, -(`@${INTERNAL_LOGIN_DOMAIN}`).length).toUpperCase();
+  }
+  return email;
+}
+
 /**
  * Strip Vietnamese diacritics & normalize text for instant search across
  * Vietnamese (with/without tones) and Chinese characters.

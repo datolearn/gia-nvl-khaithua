@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Profile, UserRole } from '@/types';
 import { invokeAdminUsers } from '@/lib/dataService';
+import { displayLoginId } from '@/lib/text';
 
 interface UsersAdminTabProps {
   currentUserId: string;
@@ -24,7 +25,7 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
   const [success, setSuccess] = useState<string | null>(null);
 
   // Create form
-  const [email, setEmail] = useState('');
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [department, setDepartment] = useState('');
@@ -56,14 +57,14 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
     try {
       await invokeAdminUsers({
         action: 'create',
-        email,
+        username: loginId.trim(),
         password,
         full_name: fullName,
         department,
         role,
       });
-      setSuccess(`Đã tạo tài khoản ${email} thành công!`);
-      setEmail('');
+      setSuccess(`Đã tạo tài khoản ${loginId.trim().toUpperCase()} thành công!`);
+      setLoginId('');
       setPassword('');
       setFullName('');
       setDepartment('');
@@ -77,10 +78,11 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
   };
 
   const handleToggleActive = async (u: Profile) => {
+    const label = displayLoginId(u.email, u.username);
     const next = !u.is_active;
     const msg = next
-      ? `Mở khóa tài khoản ${u.email}?`
-      : `Khóa ngay tài khoản ${u.email}? Nhân viên này sẽ bị đăng xuất và xóa cache offline ở lần mở app tiếp theo.`;
+      ? `Mở khóa tài khoản ${label}?`
+      : `Khóa ngay tài khoản ${label}? Nhân viên này sẽ bị đăng xuất và xóa cache offline ở lần mở app tiếp theo.`;
     if (!confirm(msg)) return;
     setError(null);
     try {
@@ -92,7 +94,8 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
   };
 
   const handleResetPassword = async (u: Profile) => {
-    const newPw = prompt(`Nhập mật khẩu mới (ít nhất 6 ký tự) cho ${u.email}:`);
+    const label = displayLoginId(u.email, u.username);
+    const newPw = prompt(`Nhập mật khẩu mới (ít nhất 6 ký tự) cho ${label}:`);
     if (!newPw) return;
     if (newPw.length < 6) {
       setError('Mật khẩu phải từ 6 ký tự trở lên.');
@@ -101,7 +104,7 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
     setError(null);
     try {
       await invokeAdminUsers({ action: 'reset_password', user_id: u.id, password: newPw });
-      setSuccess(`Đã đặt lại mật khẩu cho ${u.email}.`);
+      setSuccess(`Đã đặt lại mật khẩu cho ${label}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đổi mật khẩu thất bại');
     }
@@ -131,11 +134,11 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <input
-            type="email"
+            type="text"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email (VD: sale1@khaithua.vn)"
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+            placeholder="ID đăng nhập (VD: SALE_01)"
             className="px-3 py-2 text-sm border border-slate-300 rounded-xl"
           />
           <input
@@ -200,7 +203,7 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-600 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-2.5 text-left">Họ tên & Email</th>
+                  <th className="px-4 py-2.5 text-left">Họ tên & ID đăng nhập</th>
                   <th className="px-4 py-2.5 text-left">Phòng ban</th>
                   <th className="px-4 py-2.5 text-center">Vai trò</th>
                   <th className="px-4 py-2.5 text-center">Trạng thái</th>
@@ -214,9 +217,12 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
                     <tr key={u.id} className="hover:bg-slate-50">
                       <td className="px-4 py-2.5">
                         <div className="font-semibold text-slate-900">
-                          {u.full_name || '(Chưa đặt tên)'} {isSelf && <span className="text-xs text-blue-600">(Bạn)</span>}
+                          {u.full_name || displayLoginId(u.email, u.username)}{' '}
+                          {isSelf && <span className="text-xs text-blue-600">(Bạn)</span>}
                         </div>
-                        <div className="text-xs text-slate-500">{u.email}</div>
+                        <div className="text-xs font-mono text-slate-500">
+                          ID: {displayLoginId(u.email, u.username)}
+                        </div>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">{u.department || '—'}</td>
                       <td className="px-4 py-2.5 text-center">
