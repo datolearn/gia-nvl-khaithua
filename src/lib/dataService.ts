@@ -11,6 +11,7 @@ import type {
   PriceVersion,
   Profile,
 } from '@/types';
+import type { CartonRates } from './cartonRates';
 import { buildSearchText } from './text';
 
 const PAGE_SIZE = 1000;
@@ -149,6 +150,17 @@ export async function fetchDocuments(): Promise<PriceDocument[]> {
 
   if (error) throw error;
   return (data ?? []) as PriceDocument[];
+}
+
+export async function fetchCartonRates(): Promise<CartonRates | null> {
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'carton_rates')
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data?.value ?? null) as CartonRates | null;
 }
 
 export async function getDocumentSignedUrl(storagePath: string, bucket = 'price-documents'): Promise<string> {

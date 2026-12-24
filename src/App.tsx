@@ -27,7 +27,9 @@ import type {
 } from '@/types';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import type { CartonRates } from '@/lib/cartonRates';
 import {
+  fetchCartonRates,
   fetchCategories,
   fetchDocuments,
   fetchItemsByVersion,
@@ -76,6 +78,7 @@ export const App: React.FC = () => {
   const [itemsByVersion, setItemsByVersion] = useState<Record<string, PriceItem[]>>({});
   const [notesByVersion, setNotesByVersion] = useState<Record<string, PriceNote[]>>({});
   const [documents, setDocuments] = useState<PriceDocument[]>([]);
+  const [cartonRates, setCartonRates] = useState<CartonRates | null>(null);
 
   const [syncing, setSyncing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -102,6 +105,8 @@ export const App: React.FC = () => {
   notesByVersionRef.current = notesByVersion;
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
+  const cartonRatesRef = useRef(cartonRates);
+  cartonRatesRef.current = cartonRates;
   const syncInFlightRef = useRef<Promise<void> | null>(null);
   const lastSyncAttemptRef = useRef(0);
   const profileRef = useRef(profile);
@@ -120,6 +125,7 @@ export const App: React.FC = () => {
     itemsByVersion: Record<string, PriceItem[]>;
     notesByVersion: Record<string, PriceNote[]>;
     documents: PriceDocument[];
+    cartonRates?: CartonRates | null;
     lastSyncedAt: string;
   }) => {
     setProfile(snap.profile);
@@ -128,6 +134,7 @@ export const App: React.FC = () => {
     setItemsByVersion(snap.itemsByVersion);
     setNotesByVersion(snap.notesByVersion);
     setDocuments(snap.documents);
+    setCartonRates(snap.cartonRates ?? null);
     setLastSyncedAt(snap.lastSyncedAt);
     if (
       snap.categories.length > 0 &&
@@ -169,6 +176,7 @@ export const App: React.FC = () => {
           setItemsByVersion({});
           setNotesByVersion({});
           setDocuments([]);
+          setCartonRates(null);
           setAuthError('Tài khoản của bạn đã bị khóa bởi Quản trị viên. Dữ liệu cục bộ đã được xóa.');
           return;
         }
@@ -178,10 +186,15 @@ export const App: React.FC = () => {
         // 2. Fetch catalog metadata
         const prevSig = getVersionSignature(categoriesRef.current);
         const prevActiveIds = new Set(categoriesRef.current.map((c) => c.active_version_id));
-        const [cats, vers, docs] = await Promise.all([
+        const [cats, vers, docs, rates] = await Promise.all([
           fetchCategories(),
           fetchVersions(),
           fetchDocuments(),
+          // Only the carton calculator needs these, so a failure must not block the price lists
+          fetchCartonRates().catch((err) => {
+            console.error('Carton rates sync failed:', err);
+            return cartonRatesRef.current;
+          }),
         ]);
         const nextSig = getVersionSignature(cats);
 
@@ -219,6 +232,7 @@ export const App: React.FC = () => {
         setItemsByVersion((prev) => ({ ...prev, ...nextItemsMap }));
         setNotesByVersion((prev) => ({ ...prev, ...nextNotesMap }));
         setDocuments(docs);
+        setCartonRates(rates);
         setLastSyncedAt(nowIso);
         setIsOffline(false);
 
@@ -238,6 +252,7 @@ export const App: React.FC = () => {
           itemsByVersion: nextItemsMap,
           notesByVersion: nextNotesMap,
           documents: docs,
+          cartonRates: rates,
         }).then(
           () => true,
           (err) => {
@@ -458,6 +473,7 @@ export const App: React.FC = () => {
     setItemsByVersion({});
     setNotesByVersion({});
     setDocuments([]);
+    setCartonRates(null);
     setLastSyncedAt(null);
     setIsOffline(false);
     setActiveTab('lookup');
@@ -660,6 +676,7 @@ export const App: React.FC = () => {
             versions={versions}
             itemsByVersion={itemsByVersion}
             notesByVersion={notesByVersion}
+            cartonRates={cartonRates}
             selectedCategoryCode={selectedCategoryCode}
             onSelectCategory={setSelectedCategoryCode}
             onLoadVersionData={handleLoadVersionData}

@@ -71,7 +71,11 @@ npm run test:parsers
    git tag v1.0.0
    git push origin v1.0.0
    ```
-5. Vào tab **GitHub Releases** tải file cài đặt `Bang Gia NVL Khai Thua_1.0.0_x64-setup.exe` gửi cho nhân viên cài đặt 1 lần duy nhất. Các phiên bản sau (`v1.0.1`, `v1.1.0`...), app trên máy nhân viên sẽ tự hiện thông báo **Cập nhật ngay**!
+5. Gửi nhân viên link cài đặt cố định (luôn là bản mới nhất), chỉ cần cài 1 lần: `https://sqqqgzpzubfiuuzhntzc.supabase.co/storage/v1/object/public/app-releases/KHO-GIA-NGUYEN-LIEU-setup.exe`. Các phiên bản sau (`v1.0.1`, `v1.1.0`...), app trên máy nhân viên sẽ tự hiện thông báo **Cập nhật ngay**!
+
+**Nơi app tải bản cập nhật:** bucket công khai `app-releases` trên Supabase, không phải GitHub, nên repo có thể để riêng tư. Workflow tự đưa file lên qua Edge Function `publish-release` (xác thực bằng token OIDC của GitHub, không cần thêm Secret). Các bản v1.0.20 trở về trước vẫn đọc GitHub Releases: chỉ chuyển repo sang riêng tư khi các máy đã lên bản mới hơn.
+
+**Không ghi đơn giá vào code.** Đơn giá công đóng thùng và giá thùng carton nằm trong bảng `app_settings` (khóa `carton_rates`) trên Supabase.
 
 ### Cách B: Build trực tiếp trên máy Windows
 1. Cài [Rust (rustup)](https://rustup.rs/) và [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).

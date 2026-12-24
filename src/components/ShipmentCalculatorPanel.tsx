@@ -17,35 +17,38 @@ interface ShipmentCalculatorPanelProps {
   items: PriceItem[];
 }
 
-interface FeeLine {
+interface FeeDef {
   id: string;
   label: string;
-  rate: number;
   basis: 'fixed' | 'per_cbm' | 'per_gw' | 'per_ton';
   unitText: string;
   optional?: boolean;
   defaultEnabled: boolean;
 }
 
-const DEFAULT_LCL_FEES: FeeLine[] = [
-  { id: 'bill', label: 'AWB / Bill fee (phí bill)', rate: 55, basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'ams', label: 'AMS / ENS / ACI', rate: 50, basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'thc', label: 'THC (Phí dịch vụ hàng hóa cảng)', rate: 15, basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
-  { id: 'cfs', label: 'CFS (Phí kho hàng lẻ)', rate: 15, basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
-  { id: 'handling', label: 'Handling fee (phí xử lý)', rate: 50, basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'data', label: 'Data transmission fee', rate: 15, basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
-  { id: 'vgm', label: 'VGM SOLAS administration fee', rate: 15, basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
-  { id: 'telex', label: 'Telex release (if any)', rate: 30, basis: 'fixed', unitText: 'per Hawb', optional: true, defaultEnabled: true },
+interface FeeLine extends FeeDef {
+  rate: number;
+}
+
+const LCL_FEES: FeeDef[] = [
+  { id: 'bill', label: 'AWB / Bill fee (phí bill)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
+  { id: 'ams', label: 'AMS / ENS / ACI', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
+  { id: 'thc', label: 'THC (Phí dịch vụ hàng hóa cảng)', basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
+  { id: 'cfs', label: 'CFS (Phí kho hàng lẻ)', basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
+  { id: 'handling', label: 'Handling fee (phí xử lý)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
+  { id: 'data', label: 'Data transmission fee', basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
+  { id: 'vgm', label: 'VGM SOLAS administration fee', basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
+  { id: 'telex', label: 'Telex release (if any)', basis: 'fixed', unitText: 'per Hawb', optional: true, defaultEnabled: true },
 ];
 
-const DEFAULT_AIR_FEES: FeeLine[] = [
-  { id: 'awb', label: 'AWB fee (phí bill)', rate: 25, basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'ams', label: 'AMS / ENS / ACI', rate: 25, basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'xray', label: 'Terminal X-ray fee (phí soi chiếu)', rate: 0.03, basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'terminal', label: 'Terminal Cargo service fee', rate: 0.08, basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'handling', label: 'Handling fee (phí xử lý)', rate: 0.03, basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'liquidation', label: 'Thanh lý tờ khai (Liquidation)', rate: 5, basis: 'per_ton', unitText: 'per TON', defaultEnabled: true },
-  { id: 'customs', label: 'Thủ tục hải quan xuất khẩu (if any)', rate: 70, basis: 'fixed', unitText: 'per shipment', optional: true, defaultEnabled: true },
+const AIR_FEES: FeeDef[] = [
+  { id: 'awb', label: 'AWB fee (phí bill)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
+  { id: 'ams', label: 'AMS / ENS / ACI', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
+  { id: 'xray', label: 'Terminal X-ray fee (phí soi chiếu)', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
+  { id: 'terminal', label: 'Terminal Cargo service fee', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
+  { id: 'handling', label: 'Handling fee (phí xử lý)', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
+  { id: 'liquidation', label: 'Thanh lý tờ khai (Liquidation)', basis: 'per_ton', unitText: 'per TON', defaultEnabled: true },
+  { id: 'customs', label: 'Thủ tục hải quan xuất khẩu (if any)', basis: 'fixed', unitText: 'per shipment', optional: true, defaultEnabled: true },
 ];
 
 const QUICK_CBM = [1, 2, 3, 5, 7, 10, 15, 20];
@@ -62,15 +65,15 @@ function parseMoney(val: string): number {
 }
 
 /**
- * Resolve live rates from Supabase `chi_phi_xnk` rows so Admin Excel updates
- * automatically reflect in the calculator without needing a code rebuild.
+ * Rates come only from the synced `chi_phi_xnk` price list. A fee that is not in the list
+ * is reported in `missing` instead of being left out of the total unnoticed.
  */
-function buildFeesFromItems(items: PriceItem[], group: 'LCL' | 'AIR'): FeeLine[] {
-  const base = group === 'LCL' ? DEFAULT_LCL_FEES : DEFAULT_AIR_FEES;
+function buildFeesFromItems(items: PriceItem[], group: 'LCL' | 'AIR'): { fees: FeeLine[]; missing: string[] } {
   const matching = items.filter((i) => i.sub_group.toUpperCase().includes(group) && i.currency === 'USD' && i.sell_price !== null);
-  if (matching.length === 0) return base;
+  const fees: FeeLine[] = [];
+  const missing: string[] = [];
 
-  return base.map((def) => {
+  for (const def of group === 'LCL' ? LCL_FEES : AIR_FEES) {
     const found = matching.find((it) => {
       const n = it.item_name.toLowerCase();
       if (def.id === 'bill' || def.id === 'awb') return n.includes('awb') || n.includes('phí bill');
@@ -87,8 +90,17 @@ function buildFeesFromItems(items: PriceItem[], group: 'LCL' | 'AIR'): FeeLine[]
       if (def.id === 'customs') return n.includes('customs clearance') || n.includes('hải quan');
       return false;
     });
-    return found && found.sell_price !== null ? { ...def, rate: Number(found.sell_price) } : def;
-  });
+    if (found) fees.push({ ...def, rate: Number(found.sell_price) });
+    else missing.push(def.label);
+  }
+  return { fees, missing };
+}
+
+/** The document fee is written in the note of its row, e.g. "Tạm tính 500,000 vnd". */
+function docsFeeFromItems(items: PriceItem[]): string {
+  const row = items.find((i) => i.item_name.toLowerCase().includes('chứng từ'));
+  const amount = parseAmount(row?.note.match(/([\d.,]+)\s*vnd/i)?.[1] ?? '');
+  return amount ? String(amount) : '';
 }
 
 export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = ({ items }) => {
@@ -97,14 +109,14 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
   const [gwStr, setGwStr] = useState('500');
   const [fxRateStr, setFxRateStr] = useState('26500');
   const [includeDocsFee, setIncludeDocsFee] = useState(true);
-  const [docsFeeStr, setDocsFeeStr] = useState('500000');
+  const [docsFeeStr, setDocsFeeStr] = useState(() => docsFeeFromItems(items));
   const [truckingVndStr, setTruckingVndStr] = useState('');
   const [extraUsdStr, setExtraUsdStr] = useState('');
   const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  const fees = useMemo(() => buildFeesFromItems(items, mode), [items, mode]);
+  const { fees, missing } = useMemo(() => buildFeesFromItems(items, mode), [items, mode]);
 
   const toggleFee = (id: string) => {
     setDisabledIds((prev) => ({ ...prev, [`${mode}:${id}`]: !prev[`${mode}:${id}`] }));
@@ -175,7 +187,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
     setGwStr('500');
     setFxRateStr('26500');
     setIncludeDocsFee(true);
-    setDocsFeeStr('500000');
+    setDocsFeeStr(docsFeeFromItems(items));
     setTruckingVndStr('');
     setExtraUsdStr('');
     setDisabledIds({});
@@ -261,6 +273,11 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
       {/* Body */}
       <div className="p-4 space-y-3">
+        {missing.length > 0 && (
+          <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+            <strong>Tổng chưa gồm các phí không có trong bảng giá:</strong> {missing.join(', ')}
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Left Inputs */}
           <div className="lg:col-span-7 space-y-3">

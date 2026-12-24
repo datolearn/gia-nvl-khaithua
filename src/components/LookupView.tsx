@@ -31,6 +31,7 @@ import { searchItems } from '@/lib/search';
 import { formatDateVN, formatMoney } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
+import type { CartonRates } from '@/lib/cartonRates';
 import { NvlPhuBoardView } from '@/components/NvlPhuBoardView';
 
 interface LookupViewProps {
@@ -38,6 +39,7 @@ interface LookupViewProps {
   versions: PriceVersion[];
   itemsByVersion: Record<string, PriceItem[]>;
   notesByVersion: Record<string, PriceNote[]>;
+  cartonRates: CartonRates | null;
   selectedCategoryCode: string;
   onSelectCategory: (code: string) => void;
   onLoadVersionData: (versionId: string) => Promise<void>;
@@ -141,6 +143,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   versions,
   itemsByVersion,
   notesByVersion,
+  cartonRates,
   selectedCategoryCode,
   onSelectCategory,
   onLoadVersionData,
@@ -507,7 +510,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
   };
 
   const cartonDefaultPricePerM2 = useMemo(() => {
-    if (!isCartonCategory) return 12000;
+    const fallback = cartonRates?.layer5 ?? 0;
+    if (!isCartonCategory) return fallback;
     for (const it of sourceItems) {
       const m = it.note.match(/([\d.,]+)\s*đ\/m²/i);
       if (m) {
@@ -515,8 +519,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
         if (Number.isFinite(val) && val > 0) return val;
       }
     }
-    return 12000;
-  }, [isCartonCategory, sourceItems]);
+    return fallback;
+  }, [isCartonCategory, sourceItems, cartonRates]);
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
   const rowPad = compact ? 'py-2 px-2.5' : 'py-2.5 px-3';
@@ -1128,7 +1132,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
         {/* Interactive Carton 5-layer Calculator */}
         {isCartonCategory && (
-          <CartonCalculatorPanel defaultPricePerM2={cartonDefaultPricePerM2} externalPreset={cartonPreset} />
+          <CartonCalculatorPanel rates={cartonRates} defaultPricePerM2={cartonDefaultPricePerM2} externalPreset={cartonPreset} />
         )}
 
         {/* Interactive LCL & Air Shipment Calculator */}
