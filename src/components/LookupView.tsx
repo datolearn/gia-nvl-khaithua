@@ -1,6 +1,9 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Grid3x3,
+  History,
+  List,
   Loader2,
   Search,
   TrendingUp,
@@ -27,7 +30,9 @@ import {
   Calculator,
 } from 'lucide-react';
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
+import { ManhMatrix } from '@/components/ManhMatrix';
 import { searchItems } from '@/lib/search';
+import { addRecentItem, loadManhView, loadRecentItems, saveManhView, type ManhView } from '@/lib/viewPrefs';
 import { formatDateVN, formatMoney } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
@@ -128,11 +133,11 @@ function formatCopyText(item: PriceItem): string {
   return `${parts.join(' ')} | ${prices.join(' · ')}`;
 }
 
+/** "Trắng XA (白 XA)" -> "XA", but keep "NB (50<60g)" since three types share the name NB. */
 function shortManhLabel(name: string): string {
   return name
-    .replace(/\s*\(.*?\)\s*/g, '')
-    .replace(/^Trắng\s+/i, '')
-    .replace(/^Manh Trắng\s+/i, '')
+    .replace(/\s*\([^)]*[\u3400-\u9fff][^)]*\)\s*/g, '')
+    .replace(/^(?:Manh )?Trắng\s+(?!trong)/i, '')
     .trim();
 }
 
@@ -164,6 +169,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [showNotes, setShowNotes] = useState(false);
   const [pageSize, setPageSize] = useState(150);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [manhView, setManhView] = useState<ManhView>(loadManhView);
+  const [pickedGroup, setPickedGroup] = useState<string | null>(null);
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const [recentItems, setRecentItems] = useState(loadRecentItems);
   const [cartonPreset, setCartonPreset] = useState<CartonPresetInput | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const widthMenuRef = useRef<HTMLDivElement>(null);
@@ -199,6 +208,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
     setSortDir('asc');
     setShowNotes(false);
     setPageSize(150);
+    setPickedGroup(null);
+    setPickedKey(null);
   }, [selectedCategory?.code, selectedCategory?.active_version_id]);
 
   // Lazy load version data if user picked an older version not yet in memory
@@ -231,6 +242,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       } else if (e.key === 'Escape' && document.activeElement === searchRef.current && searchQuery) {
         e.preventDefault();
         setSearchQuery('');
+        setPickedKey(null);
       }
     };
     window.addEventListener('keydown', handler);
@@ -256,6 +268,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
     };
   }, [widthMenuOpen]);
 
+  const changeQuery = (q: string) => {
+    setSearchQuery(q);
+    setPickedKey(null);
+  };
+
   const toggleWidthOption = (w: string) => {
     setSelectedWidths((prev) =>
       prev.includes(w) ? prev.filter((item) => item !== w) : [...prev, w].sort((a, b) => Number(a) - Number(b))
@@ -279,6 +296,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const isCartonCategory = selectedCategory?.code === 'thung_carton' && !searchAllCategories;
   const isShipmentCategory = selectedCategory?.code === 'chi_phi_xnk' && !searchAllCategories;
   const showManhLayout = isManhCategory && !searchAllCategories;
+  const isMatrix = showManhLayout && manhView === 'matrix';
   const showGiaCongLayout = isGiaCongCategory && !searchAllCategories;
 
   const sourceItems = useMemo(() => {
@@ -293,13 +311,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
     }
     return selectedVersionId ? itemsByVersion[selectedVersionId] ?? [] : [];
   }, [searchAllCategories, categories, itemsByVersion, selectedVersionId]);
-
-  const currentNotes = useMemo(() => {
-    if (searchAllCategories) return [];
-    const allNotes = selectedVersionId ? notesByVersion[selectedVersionId] ?? [] : [];
-    if (selectedSubGroup === 'ALL') return allNotes;
-    return allNotes.filter((n) => !n.sub_group || n.sub_group === selectedSubGroup);
-  }, [searchAllCategories, selectedVersionId, notesByVersion, selectedSubGroup]);
 
   // Distinct sub_groups, sections, gsm, widths for cascading smart filters
   const subGroups = useMemo(() => {
@@ -322,27 +333,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [isManhCategory, searchAllCategories, sourceItems, selectedSubGroup]);
 
-  const gsmOptions = useMemo(() => {
-    if (!showManhLayout) return [];
-    const set = new Set<number>();
-    for (const i of sourceItems) {
-      if (selectedSubGroup !== 'ALL' && i.sub_group !== selectedSubGroup) continue;
-      if (i.gsm !== null) set.add(i.gsm);
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [showManhLayout, sourceItems, selectedSubGroup]);
-
-  const widthOptions = useMemo(() => {
-    if (!showManhLayout) return [];
-    const set = new Set<number>();
-    for (const i of sourceItems) {
-      if (selectedSubGroup !== 'ALL' && i.sub_group !== selectedSubGroup) continue;
-      if (selectedGsm !== 'ALL' && String(i.gsm) !== selectedGsm) continue;
-      if (i.width_cm !== null) set.add(i.width_cm);
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [showManhLayout, sourceItems, selectedSubGroup, selectedGsm]);
-
   const searchResult = useMemo(() => {
     const scoped = searchAllCategories
       ? sourceItems
@@ -356,6 +346,68 @@ export const LookupView: React.FC<LookupViewProps> = ({
         });
     return searchItems(scoped, deferredQuery);
   }, [sourceItems, deferredQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidths]);
+
+  // Matrix view shows one type at a time while the search still covers every type
+  const hasQuery = deferredQuery.trim() !== '';
+  const matchCountByGroup = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!isMatrix) return counts;
+    for (const i of searchResult.items) counts.set(i.sub_group, (counts.get(i.sub_group) ?? 0) + 1);
+    return counts;
+  }, [isMatrix, searchResult]);
+  const matrixGroup = !isMatrix
+    ? null
+    : searchResult.exact && !pickedKey
+      ? searchResult.exact.sub_group
+    : pickedGroup && (matchCountByGroup.has(pickedGroup) || matchCountByGroup.size === 0)
+      ? pickedGroup
+      : matchCountByGroup.keys().next().value ?? subGroups[0]?.name ?? null;
+  const filterGroup = matrixGroup ?? selectedSubGroup;
+
+  const currentNotes = useMemo(() => {
+    if (searchAllCategories) return [];
+    const allNotes = selectedVersionId ? notesByVersion[selectedVersionId] ?? [] : [];
+    if (filterGroup === 'ALL') return allNotes;
+    return allNotes.filter((n) => !n.sub_group || n.sub_group === filterGroup);
+  }, [searchAllCategories, selectedVersionId, notesByVersion, filterGroup]);
+
+  const matrixItems = useMemo(
+    () =>
+      matrixGroup === null
+        ? []
+        : sourceItems.filter(
+            (i) =>
+              i.sub_group === matrixGroup &&
+              (selectedGsm === 'ALL' || String(i.gsm) === selectedGsm) &&
+              (selectedWidths.length === 0 || selectedWidths.includes(String(i.width_cm)))
+          ),
+    [matrixGroup, sourceItems, selectedGsm, selectedWidths]
+  );
+  const matchedKeys = useMemo(
+    () => (isMatrix && hasQuery ? new Set(searchResult.items.map((i) => i.item_key)) : null),
+    [isMatrix, hasQuery, searchResult]
+  );
+
+  const gsmOptions = useMemo(() => {
+    if (!showManhLayout) return [];
+    const set = new Set<number>();
+    for (const i of sourceItems) {
+      if (filterGroup !== 'ALL' && i.sub_group !== filterGroup) continue;
+      if (i.gsm !== null) set.add(i.gsm);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [showManhLayout, sourceItems, filterGroup]);
+
+  const widthOptions = useMemo(() => {
+    if (!showManhLayout) return [];
+    const set = new Set<number>();
+    for (const i of sourceItems) {
+      if (filterGroup !== 'ALL' && i.sub_group !== filterGroup) continue;
+      if (selectedGsm !== 'ALL' && String(i.gsm) !== selectedGsm) continue;
+      if (i.width_cm !== null) set.add(i.width_cm);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [showManhLayout, sourceItems, filterGroup, selectedGsm]);
 
   const filteredItems = useMemo(() => {
     const list = searchResult.items;
@@ -401,6 +453,18 @@ export const LookupView: React.FC<LookupViewProps> = ({
       (selectedSubGroup !== 'ALL' && selectedGsm !== 'ALL' && selectedWidths.length === 1 && filteredItems.length === 1
         ? filteredItems[0]
         : null);
+  const pickedItem = useMemo(
+    () => (isMatrix && pickedKey ? sourceItems.find((i) => i.item_key === pickedKey) ?? null : null),
+    [isMatrix, pickedKey, sourceItems]
+  );
+  const heroItem = pickedItem ?? exactManhHit;
+
+  const recentRows = useMemo(() => {
+    const keys = recentItems[selectedCategory?.code ?? ''] ?? [];
+    if (searchAllCategories || keys.length === 0) return [];
+    const byKey = new Map(sourceItems.map((i) => [i.item_key, i]));
+    return keys.map((k) => byKey.get(k)).filter((i): i is PriceItem => i !== undefined);
+  }, [recentItems, selectedCategory, searchAllCategories, sourceItems]);
 
   // Nothing here? Say whether the same words match elsewhere instead of a dead end
   const otherCategoryHits = useMemo(() => {
@@ -448,7 +512,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
     setSelectedWidths([]);
     setWidthMenuOpen(false);
     setWidthFilterText('');
-    setSearchQuery('');
+    changeQuery('');
     setSortField('default');
   };
 
@@ -473,8 +537,47 @@ export const LookupView: React.FC<LookupViewProps> = ({
     );
   };
 
+  const rememberItem = (item: PriceItem) =>
+    setRecentItems((prev) => addRecentItem(prev, item.category_code, item.item_key));
+
+  const openHistory = (item: PriceItem) => {
+    rememberItem(item);
+    onOpenHistory(item);
+  };
+
+  const pickCell = (item: PriceItem) => {
+    setPickedKey(item.item_key);
+    setPickedGroup(item.sub_group);
+    rememberItem(item);
+  };
+
+  const reopenRecent = (item: PriceItem) => {
+    if (!isMatrix) {
+      changeQuery(showManhLayout ? `${shortManhLabel(item.sub_group)} ${item.gsm}x${item.width_cm}` : item.item_name);
+      return;
+    }
+    setSearchQuery('');
+    setSelectedGsm('ALL');
+    setSelectedWidths([]);
+    pickCell(item);
+  };
+
+  const switchManhView = (view: ManhView) => {
+    setManhView(view);
+    saveManhView(view);
+    setPickedKey(null);
+    // The matrix has no "all types" row filter, so carry the type across in each direction
+    if (view === 'matrix') {
+      if (selectedSubGroup !== 'ALL') setPickedGroup(selectedSubGroup);
+      setSelectedSubGroup('ALL');
+    } else if (!hasQuery && matrixGroup) {
+      setSelectedSubGroup(matrixGroup);
+    }
+  };
+
   const handleCopyItem = async (item: PriceItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    rememberItem(item);
     const txt = formatCopyText(item);
     try {
       await navigator.clipboard.writeText(txt);
@@ -579,7 +682,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                         >
                           <span className="text-[13.5px] font-bold leading-snug min-w-0">{cat.name}</span>
                           <span
-                            className={`text-[11.5px] shrink-0 tabular-nums ${
+                            className={`text-[12.5px] shrink-0 tabular-nums ${
                               isSelected ? theme.activeMeta : 'text-slate-500'
                             }`}
                           >
@@ -665,21 +768,24 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   ref={searchRef}
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => changeQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && heroItem && searchQuery === deferredQuery) handleCopyItem(heroItem);
+                  }}
                   placeholder="Gõ không dấu hoặc tiếng Trung để lọc tức thì (VD: xxa 70 50 = manh XXA, 70 g/m², khổ 50 cm)"
                   className="w-full pl-9 pr-20 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600 transition"
                 />
                 <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
                   {searchQuery ? (
                     <button
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => changeQuery('')}
                       className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
                       title="Xóa tìm kiếm (Esc)"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   ) : (
-                    <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded">
+                    <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[11px] font-semibold text-slate-400 bg-white border border-slate-200 rounded">
                       Ctrl+K
                     </kbd>
                   )}
@@ -699,17 +805,41 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
 
           {/* Quick Search Chips when query is empty */}
-          {!isCartonCategory && !searchAllCategories && hints.length > 0 && sourceItems.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium mr-0.5">
+          {!isCartonCategory && !searchAllCategories && (hints.length > 0 || recentRows.length > 0) && sourceItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 h-[26px] overflow-hidden">
+              {recentRows.length > 0 && !isNvlPhuBoard && (
+                <>
+                  <span className="inline-flex items-center gap-1 text-[12px] text-slate-600 font-semibold mr-0.5">
+                    <History className="w-3.5 h-3.5" /> Vừa tra:
+                  </span>
+                  {recentRows.map((item) => (
+                    <button
+                      key={item.item_key}
+                      type="button"
+                      onClick={() => reopenRecent(item)}
+                      title={item.item_name}
+                      className="inline-flex items-center gap-1.5 max-w-[240px] h-[24px] px-2 rounded-md bg-blue-50 border border-blue-200 hover:bg-blue-100 text-[12.5px] text-blue-950 transition cursor-pointer"
+                    >
+                      <span className="truncate">
+                        {showManhLayout
+                          ? `${shortManhLabel(item.sub_group)} ${item.gsm}×${item.width_cm}`
+                          : item.item_name}
+                      </span>
+                      <strong className="tabular-nums">{formatMoney(item.sell_price, item.currency)}</strong>
+                    </button>
+                  ))}
+                  <span className="w-px h-4 bg-slate-300 mx-1" />
+                </>
+              )}
+              <span className="inline-flex items-center gap-1 text-[12px] text-slate-600 font-medium mr-0.5">
                 <Sparkles className="w-3 h-3" /> Gợi ý:
               </span>
               {hints.map((h) => (
                 <button
                   key={h}
                   type="button"
-                  onClick={() => setSearchQuery(h)}
-                  className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[11px] text-slate-600 transition cursor-pointer"
+                  onClick={() => changeQuery(h)}
+                  className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[12px] text-slate-600 transition cursor-pointer"
                 >
                   {h}
                 </button>
@@ -725,7 +855,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 <div className="space-y-1.5">
                   {subGroups.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[11px] font-semibold text-slate-500 mr-1">Loại manh:</span>
+                      <span className="text-[12px] font-semibold text-slate-600 mr-1">Loại manh:</span>
+                      {!isMatrix && (
                       <button
                         type="button"
                         onClick={() => {
@@ -733,7 +864,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           setSelectedGsm('ALL');
                           setSelectedWidths([]);
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[11.5px] font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
                           selectedSubGroup === 'ALL'
                             ? 'bg-blue-700 text-white'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -741,20 +872,29 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       >
                         Tất cả
                       </button>
+                      )}
                       {subGroups.map((sg) => (
                         <button
                           key={sg.name}
                           type="button"
                           onClick={() => {
-                            setSelectedSubGroup(sg.name);
+                            if (isMatrix) {
+                              setPickedGroup(sg.name);
+                              setPickedKey(null);
+                              if (searchResult.exact || (hasQuery && !matchCountByGroup.has(sg.name))) setSearchQuery('');
+                            } else {
+                              setSelectedSubGroup(sg.name);
+                            }
                             setSelectedGsm('ALL');
                             setSelectedWidths([]);
                           }}
                           title={sg.name}
-                          className={`px-2 py-0.5 rounded-md text-[11.5px] font-semibold transition cursor-pointer ${
-                            selectedSubGroup === sg.name
+                          className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
+                            filterGroup === sg.name
                               ? 'bg-blue-700 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              : isMatrix && hasQuery && !matchCountByGroup.has(sg.name)
+                                ? 'bg-slate-50 text-slate-400 hover:bg-slate-200'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                           }`}
                         >
                           {shortManhLabel(sg.name)}
@@ -764,7 +904,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   )}
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                    <div className="flex items-center gap-1 text-[12px] font-semibold text-slate-500">
                       <SlidersHorizontal className="w-3 h-3" /> Quy cách:
                     </div>
                     <select
@@ -826,7 +966,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             )}
                           </div>
 
-                          <div className="flex items-center justify-between text-[11px] px-0.5">
+                          <div className="flex items-center justify-between text-[12px] px-0.5">
                             <span className="text-slate-500">
                               Chọn nhiều khổ ({selectedWidths.length}/{widthOptions.length})
                             </span>
@@ -886,14 +1026,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             type="button"
                             onClick={() => toggleWidthOption(w)}
                             title="Bấm để bỏ khổ này"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 hover:bg-rose-100 hover:text-rose-700 text-[11px] font-bold transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 hover:bg-rose-100 hover:text-rose-700 text-[12px] font-bold transition cursor-pointer"
                           >
                             <span>{w} cm</span>
                             <X className="w-3 h-3" />
                           </button>
                         ))}
                         {selectedWidths.length > 6 && (
-                          <span className="text-[11px] font-semibold text-blue-700">
+                          <span className="text-[12px] font-semibold text-blue-700">
                             +{selectedWidths.length - 6} khổ
                           </span>
                         )}
@@ -910,8 +1050,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
                     )}
 
                     <div className="ml-auto flex items-center gap-3 text-xs text-slate-500">
-                      {priceStats && (
-                        <span className="hidden md:inline text-[11px] bg-slate-100 px-2 py-0.5 rounded-md">
+                      {!isMatrix && priceStats && (
+                        <span className="hidden md:inline text-[12px] bg-slate-100 px-2 py-0.5 rounded-md">
                           Khoảng giá:{' '}
                           <strong className="text-slate-700 font-mono">
                             {formatMoney(priceStats.min, priceStats.currency)} –{' '}
@@ -920,9 +1060,33 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           {priceStats.unit}
                         </span>
                       )}
-                      <span>
-                        <strong className="text-slate-800">{filteredItems.length.toLocaleString('vi-VN')}</strong> dòng
-                      </span>
+                      {(!isMatrix || hasQuery) && (
+                        <span>
+                          <strong className="text-slate-800">{filteredItems.length.toLocaleString('vi-VN')}</strong>{' '}
+                          {isMatrix ? 'giá khớp' : 'dòng'}
+                        </span>
+                      )}
+                      <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5" role="group" aria-label="Kiểu hiển thị">
+                        {(
+                          [
+                            ['matrix', 'Bảng lưới', Grid3x3],
+                            ['list', 'Danh sách', List],
+                          ] as const
+                        ).map(([view, label, Icon]) => (
+                          <button
+                            key={view}
+                            type="button"
+                            aria-pressed={manhView === view}
+                            onClick={() => switchManhView(view)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12.5px] font-semibold transition cursor-pointer ${
+                              manhView === view ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -933,7 +1097,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 <div className="space-y-1.5">
                   {subGroups.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500 mr-0.5">
+                      <span className="text-[12px] font-semibold text-slate-600 mr-0.5">
                         {isNvlPhuCategory
                           ? 'Phân nhóm:'
                           : selectedCategory?.code.startsWith('cat_') || selectedCategory?.code.startsWith('bao_tan_')
@@ -946,7 +1110,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           setSelectedSubGroup('ALL');
                           setSelectedSection('ALL');
                         }}
-                        className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
                           selectedSubGroup === 'ALL'
                             ? 'bg-blue-700 text-white'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -962,7 +1126,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             setSelectedSubGroup(sg.name);
                             setSelectedSection('ALL');
                           }}
-                          className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-lg text-[13px] font-semibold transition cursor-pointer ${
                             selectedSubGroup === sg.name
                               ? 'bg-blue-700 text-white'
                               : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -980,11 +1144,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {sectionOptions.length > 1 && (
                       <>
-                        <span className="text-[11px] font-semibold text-slate-500 mr-0.5">Mục gia công:</span>
+                        <span className="text-[12px] font-semibold text-slate-600 mr-0.5">Mục gia công:</span>
                         <button
                           type="button"
                           onClick={() => setSelectedSection('ALL')}
-                          className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium border transition cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
                             selectedSection === 'ALL'
                               ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
                               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -997,7 +1161,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             key={sec.name}
                             type="button"
                             onClick={() => setSelectedSection(sec.name)}
-                            className={`px-2 py-0.5 rounded-full text-[11.5px] font-medium border transition cursor-pointer ${
+                            className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
                               selectedSection === sec.name
                                 ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
                                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1137,41 +1301,36 @@ export const LookupView: React.FC<LookupViewProps> = ({
         )}
 
         {/* Exact Manh PP Result Hero Card */}
-        {exactManhHit && (
-          <div className="mx-4 mt-3 p-3.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-700 text-white shadow-md flex flex-wrap items-center justify-between gap-4 shrink-0">
+        {heroItem && (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 min-h-[68px] rounded-xl bg-gradient-to-r from-blue-700 to-indigo-700 text-white shadow-md flex flex-wrap items-center justify-between gap-4 shrink-0">
             <div>
-              <div className="text-[11px] text-blue-100 font-medium uppercase tracking-wide">
-                Kết quả chính xác · {exactManhHit.sub_group}
+              <div className="text-[12.5px] text-blue-100 font-medium">
+                {pickedItem ? 'Đang chọn' : 'Kết quả chính xác'} · {heroItem.sub_group}
+                {heroItem.sheet_effective_date && ` · Áp dụng ${formatDateVN(heroItem.sheet_effective_date)}`}
               </div>
               <div className="text-base font-bold mt-0.5">
-                Định lượng {exactManhHit.gsm} g/m² × Khổ rộng {exactManhHit.width_cm} cm
+                Định lượng {heroItem.gsm} g/m² × Khổ rộng {heroItem.width_cm} cm
               </div>
-              {exactManhHit.sheet_effective_date && (
-                <div className="text-[11px] text-blue-100/90 mt-0.5">
-                  Ngày áp dụng: {formatDateVN(exactManhHit.sheet_effective_date)}
-                </div>
-              )}
             </div>
             <div className="flex items-center gap-4">
               <div className="text-right">
-                <div className="text-[11px] text-blue-100">Đơn giá bán</div>
                 <div className="text-2xl font-extrabold font-mono tracking-tight">
-                  {formatMoney(exactManhHit.sell_price, exactManhHit.currency)}{' '}
-                  <span className="text-xs font-medium">{exactManhHit.unit}</span>
+                  {formatMoney(heroItem.sell_price, heroItem.currency)}{' '}
+                  <span className="text-xs font-medium">{heroItem.unit}</span>
                 </div>
-                {exactManhHit.price_change_pct !== null && exactManhHit.price_change_pct !== 0 && (
-                  <div className="text-[11px] font-semibold text-amber-200 mt-0.5">
-                    {exactManhHit.price_change_pct > 0 ? '▲' : '▼'} {exactManhHit.price_change_pct > 0 ? '+' : ''}
-                    {exactManhHit.price_change_pct}% so với kỳ trước ({formatMoney(exactManhHit.prev_sell_price)}đ)
+                {heroItem.price_change_pct !== null && heroItem.price_change_pct !== 0 && (
+                  <div className="text-[12px] font-semibold text-amber-200 mt-0.5">
+                    {heroItem.price_change_pct > 0 ? '▲' : '▼'} {heroItem.price_change_pct > 0 ? '+' : ''}
+                    {heroItem.price_change_pct}% so với kỳ trước ({formatMoney(heroItem.prev_sell_price)}đ)
                   </div>
                 )}
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={(e) => handleCopyItem(exactManhHit, e)}
+                  onClick={(e) => handleCopyItem(heroItem, e)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-xs border border-white/20 transition cursor-pointer"
                 >
-                  {copiedKey === `${exactManhHit.category_code}|${exactManhHit.item_key}` ? (
+                  {copiedKey === `${heroItem.category_code}|${heroItem.item_key}` ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-300" /> Đã copy
                     </>
@@ -1182,7 +1341,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   )}
                 </button>
                 <button
-                  onClick={() => onOpenHistory(exactManhHit)}
+                  onClick={() => openHistory(heroItem)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-blue-800 font-semibold text-xs hover:bg-blue-50 transition cursor-pointer shadow-xs"
                 >
                   <LineChartIcon className="w-3.5 h-3.5" />
@@ -1190,6 +1349,26 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Same height as the card above, so picking a price never moves the grid under the pointer */}
+        {isMatrix && !heroItem && !versionLoading && filteredItems.length > 0 && (
+          <div className="mx-4 mt-3 px-4 py-2.5 min-h-[68px] rounded-xl bg-white border border-slate-300 text-[14px] text-slate-700 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <span>
+              {hasQuery ? (
+                <>
+                  Các giá khớp với từ khóa được <mark className="bg-amber-200 px-1 rounded">tô vàng</mark>. Bấm vào ô giá để xem và copy.
+                </>
+              ) : (
+                <>
+                  <strong className="text-slate-900">Bấm vào ô giá</strong> để xem và copy, hoặc gõ loại, định lượng, khổ vào ô tìm kiếm.
+                </>
+              )}
+            </span>
+            <span className="text-[13px] text-slate-600 whitespace-nowrap">
+              Đơn vị: đ/kg · <span className="text-rose-600">▲</span> tăng <span className="text-emerald-700">▼</span> giảm so với kỳ trước
+            </span>
           </div>
         )}
 
@@ -1215,7 +1394,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
               <div className="px-3.5 pb-2.5 pt-1 max-h-36 overflow-y-auto space-y-1 text-xs text-amber-950/90 border-t border-amber-200/60">
                 {currentNotes.map((n, idx) => (
                   <div key={n.id ?? idx} className="leading-relaxed">
-                    {n.sub_group && selectedSubGroup === 'ALL' && (
+                    {n.sub_group && filterGroup === 'ALL' && (
                       <span className="font-semibold text-amber-800 mr-1.5">[{n.sub_group}]</span>
                     )}
                     <span>{n.note_text}</span>
@@ -1283,6 +1462,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 Xóa bộ lọc & từ khóa
               </button>
             </div>
+          ) : isMatrix ? (
+            <ManhMatrix
+              items={matrixItems}
+              matchedKeys={matchedKeys}
+              selectedKey={heroItem?.item_key ?? null}
+              compact={compact}
+              onSelect={pickCell}
+            />
           ) : (
             <div
               className={`bg-white rounded-xl border border-slate-200 shadow-2xs min-w-fit ${
@@ -1292,7 +1479,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
               {/* No overflow wrapper here: it would stop the header from sticking while scrolling */}
               <div>
                 <table className={`w-full table-auto border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
-                  <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 shadow-[0_1px_0_#cbd5e1]">
+                  <thead className="bg-slate-100 text-slate-700 text-[12.5px] uppercase sticky top-0 z-10 shadow-[0_1px_0_#cbd5e1]">
                     <tr className="divide-x divide-slate-200/70">
                       {searchAllCategories && (
                         <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
@@ -1375,12 +1562,12 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       return (
                         <tr
                           key={item.id ?? `${rowKey}_${idx}`}
-                          onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : onOpenHistory(item))}
+                          onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : openHistory(item))}
                           title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
                           className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group divide-x divide-slate-100"
                         >
                           {searchAllCategories && (
-                            <td className={`${rowPad} text-[11.5px] whitespace-nowrap`}>
+                            <td className={`${rowPad} text-[12.5px] whitespace-nowrap`}>
                               <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
                                 {categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code}
                               </span>
@@ -1395,7 +1582,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               <>
                                 <div className="font-semibold text-slate-800 whitespace-nowrap">{item.sub_group}</div>
                                 {item.section && item.section !== item.sub_group && !showManhLayout && (
-                                  <div className="text-[11px] text-slate-400 whitespace-nowrap">{item.section}</div>
+                                  <div className="text-[12px] text-slate-400 whitespace-nowrap">{item.section}</div>
                                 )}
                               </>
                             )}
@@ -1425,12 +1612,12 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               <td className={`${rowPad} text-slate-900 min-w-[320px]`}>
                                 <div className="font-semibold leading-snug break-words">{item.item_name}</div>
                                 {showGiaCongLayout && item.spec && (
-                                  <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">
+                                  <div className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">
                                     Quy cách: {item.spec}
                                   </div>
                                 )}
                                 {item.note && (
-                                  <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">{item.note}</div>
+                                  <div className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">{item.note}</div>
                                 )}
                               </td>
                               {!showGiaCongLayout && (
@@ -1461,7 +1648,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                                     {formatMoney(item.secondary_price, item.currency)}
                                   </div>
                                   {item.secondary_label && (
-                                    <div className="text-[10px] text-slate-400">{item.secondary_label}</div>
+                                    <div className="text-[11px] text-slate-400">{item.secondary_label}</div>
                                   )}
                                 </div>
                               ) : (
@@ -1477,14 +1664,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               {item.price_change_pct !== null && item.price_change_pct > 0 ? (
                                 <span
                                   title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full"
+                                  className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full"
                                 >
                                   <TrendingUp className="w-3 h-3" />+{item.price_change_pct}%
                                 </span>
                               ) : item.price_change_pct !== null && item.price_change_pct < 0 ? (
                                 <span
                                   title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full"
+                                  className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full"
                                 >
                                   <TrendingDown className="w-3 h-3" />
                                   {item.price_change_pct}%
@@ -1501,18 +1688,18 @@ export const LookupView: React.FC<LookupViewProps> = ({
                                 className={`p-1.5 rounded-lg transition cursor-pointer ${
                                   isCopied
                                     ? 'text-emerald-700 bg-emerald-100'
-                                    : 'text-slate-400 hover:text-blue-700 hover:bg-blue-100/70'
+                                    : 'text-slate-500 hover:text-blue-700 hover:bg-blue-100/70'
                                 }`}
                                 title="Copy nhanh đơn giá để dán Zalo / Excel"
                               >
-                                {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                               </button>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onOpenHistory(item);
+                                  openHistory(item);
                                 }}
-                                className="p-1.5 rounded-lg text-slate-400 group-hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
+                                className="p-1.5 rounded-lg text-slate-500 group-hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
                                 title="Xem biểu đồ lịch sử giá"
                               >
                                 <LineChartIcon className="w-3.5 h-3.5" />
@@ -1540,7 +1727,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
 
           {currentVersion && !searchAllCategories && (
-            <div className="mt-2.5 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="mt-2.5 text-[12px] text-slate-400 flex flex-wrap items-center justify-between gap-2 px-1">
               <span>
                 Nguồn file: <strong className="text-slate-500">{currentVersion.source_filename || 'Nhập trực tiếp'}</strong>
               </span>

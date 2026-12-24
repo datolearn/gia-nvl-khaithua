@@ -1,0 +1,154 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PriceItem } from '@/types';
+import { formatMoney } from '@/lib/text';
+
+interface ManhMatrixProps {
+  /** Rows of a single manh type */
+  items: PriceItem[];
+  /** Search matches to highlight; null when there is no search */
+  matchedKeys: Set<string> | null;
+  selectedKey: string | null;
+  compact: boolean;
+  onSelect: (item: PriceItem) => void;
+}
+
+/** Excel-style price grid: khổ rộng down the side, định lượng across the top. */
+export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, selectedKey, compact, onSelect }) => {
+  const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
+  const gridRef = useRef<HTMLTableElement>(null);
+
+  const { gsms, widths, cells } = useMemo(() => {
+    const byCell = new Map<string, PriceItem>();
+    const gsmSet = new Set<number>();
+    const widthSet = new Set<number>();
+    for (const item of items) {
+      if (item.gsm === null || item.width_cm === null) continue;
+      gsmSet.add(item.gsm);
+      widthSet.add(item.width_cm);
+      byCell.set(`${item.gsm}|${item.width_cm}`, item);
+    }
+    const asc = (a: number, b: number) => a - b;
+    return { gsms: [...gsmSet].sort(asc), widths: [...widthSet].sort(asc), cells: byCell };
+  }, [items]);
+
+  // Bring the picked or first matching price into view
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || (!selectedKey && !matchedKeys)) return;
+    const target = grid.querySelector('[data-selected="true"]') ?? grid.querySelector('[data-match="true"]');
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selectedKey, matchedKeys, items]);
+
+  // Arrow keys move between prices, skipping empty cells
+  const handleKeyDown = (e: React.KeyboardEvent, row: number, col: number) => {
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    let r = row + step[0];
+    let c = col + step[1];
+    while (r >= 0 && r < widths.length && c >= 0 && c < gsms.length) {
+      const next = gridRef.current?.querySelector<HTMLButtonElement>(`button[data-cell="${r}-${c}"]`);
+      if (next) {
+        next.focus();
+        return;
+      }
+      r += step[0];
+      c += step[1];
+    }
+  };
+
+  const cellPad = compact ? 'py-1' : 'py-1.5';
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-300 min-w-fit">
+      <table ref={gridRef} className="w-full border-separate border-spacing-0" onMouseLeave={() => setHover(null)}>
+        <thead>
+          <tr>
+            <th className="sticky top-0 left-0 z-30 bg-slate-200 text-slate-700 text-[12px] font-bold px-3 py-2 text-left whitespace-nowrap border-b border-r border-slate-300 rounded-tl-xl">
+              Khổ (cm) ↓ · g/m² →
+            </th>
+            {gsms.map((g, c) => (
+              <th
+                key={g}
+                scope="col"
+                className={`sticky top-0 z-20 px-2 py-2 text-right text-[15px] font-bold tabular-nums border-b border-slate-300 last:rounded-tr-xl ${
+                  hover?.col === c ? 'bg-blue-700 text-white' : 'bg-blue-100 text-blue-950'
+                }`}
+              >
+                {g}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {widths.map((w, r) => (
+            <tr key={w}>
+              <th
+                scope="row"
+                className={`sticky left-0 z-10 px-3 ${cellPad} text-left text-[15px] font-bold tabular-nums border-r border-b border-slate-300 ${
+                  hover?.row === r ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-900'
+                }`}
+              >
+                {w}
+              </th>
+              {gsms.map((g, c) => {
+                const item = cells.get(`${g}|${w}`);
+                if (!item) {
+                  return (
+                    <td key={g} className="border-b border-slate-200 px-2 text-right text-slate-300">
+                      —
+                    </td>
+                  );
+                }
+                const selected = item.item_key === selectedKey;
+                const matched = matchedKeys?.has(item.item_key) ?? false;
+                const pct = item.price_change_pct ?? 0;
+                const tone = selected
+                  ? 'bg-blue-700 text-white'
+                  : matched
+                    ? 'bg-amber-200 text-slate-950'
+                    : hover && (hover.row === r || hover.col === c)
+                      ? 'bg-blue-50 text-slate-900'
+                      : r % 2
+                        ? 'bg-slate-50 text-slate-900'
+                        : 'bg-white text-slate-900';
+                return (
+                  <td key={g} className="p-0 border-b border-slate-200">
+                    <button
+                      type="button"
+                      data-cell={`${r}-${c}`}
+                      data-selected={selected}
+                      data-match={matched}
+                      onClick={() => onSelect(item)}
+                      onMouseEnter={() => setHover({ row: r, col: c })}
+                      onFocus={() => setHover({ row: r, col: c })}
+                      onKeyDown={(e) => handleKeyDown(e, r, c)}
+                      title={
+                        pct !== 0
+                          ? `${pct > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(pct)}% (kỳ trước ${formatMoney(item.prev_sell_price)})`
+                          : undefined
+                      }
+                      aria-label={`${g} g/m², khổ ${w} cm: ${formatMoney(item.sell_price)} ${item.unit}`}
+                      className={`w-full px-2 ${cellPad} scroll-mt-12 scroll-ml-32 text-right text-[15px] font-semibold tabular-nums whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${tone}`}
+                    >
+                      {pct !== 0 && (
+                        <span
+                          className={`mr-1 text-[10px] ${
+                            selected ? 'text-white' : pct > 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {pct > 0 ? '▲' : '▼'}
+                        </span>
+                      )}
+                      {formatMoney(item.sell_price)}
+                    </button>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
