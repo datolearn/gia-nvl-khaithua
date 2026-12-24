@@ -1,7 +1,7 @@
 {
   "name": "gia-nvl-khaithua",
   "private": true,
-  "version": "1.0.19",
+  "version": "1.0.20",
   "type": "module",
   "description": "Ứng dụng tra cứu Bảng giá Nguyên Vật Liệu & Gia công - Công ty TNHH Khải Thừa Việt Nam",
   "scripts": {
@@ -9,7 +9,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:parsers": "npx tsx scripts/test-parsers.ts"
+    "test:parsers": "npx tsx scripts/test-parsers.ts",
+    "test:logic": "npx tsx scripts/test-logic.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",

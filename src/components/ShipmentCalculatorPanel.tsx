@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { PriceItem } from '@/types';
 import { formatMoney } from '@/lib/text';
+import { parseAmount } from '@/lib/numberInput';
 
 interface ShipmentCalculatorPanelProps {
   items: PriceItem[];
@@ -53,6 +54,11 @@ const QUICK_GW = [50, 100, 200, 300, 500, 1000, 1500];
 function parsePositive(val: string): number {
   const n = Number(val.replace(/,/g, '.').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Money and kg fields: "1.500.000" and "26.500" use thousand separators. */
+function parseMoney(val: string): number {
+  return parseAmount(val) ?? 0;
 }
 
 /**
@@ -106,12 +112,12 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
   const calc = useMemo(() => {
     const cbm = parsePositive(cbmStr);
-    const gw = parsePositive(gwStr);
+    const gw = parseMoney(gwStr);
     const tons = gw / 1000;
-    const fxRate = parsePositive(fxRateStr) || 26500;
-    const docsVnd = includeDocsFee ? parsePositive(docsFeeStr) : 0;
-    const truckingVnd = parsePositive(truckingVndStr);
-    const extraUsd = parsePositive(extraUsdStr);
+    const fxRate = parseMoney(fxRateStr) || 26500;
+    const docsVnd = includeDocsFee ? parseMoney(docsFeeStr) : 0;
+    const truckingVnd = parseMoney(truckingVndStr);
+    const extraUsd = parseMoney(extraUsdStr);
 
     let fixedUsd = 0;
     let variableUsd = 0;

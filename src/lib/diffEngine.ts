@@ -1,9 +1,27 @@
 import type { DiffItemPreview, DiffSummary, PriceItem } from '@/types';
+import { formatMoney } from './text';
 
 export interface ComputedDiffResult {
   enrichedItems: PriceItem[];
   diffRows: DiffItemPreview[];
   summary: DiffSummary;
+}
+
+function samePrice(a: number | null, b: number | null): boolean {
+  if (a === null || b === null) return a === b;
+  return Math.abs(a - b) <= 0.0001;
+}
+
+function describeOtherPrices(oldItem: PriceItem, item: PriceItem): string {
+  const fields = [
+    ['Giá CN', oldItem.worker_price, item.worker_price],
+    ['Tổ trưởng', oldItem.leader_price, item.leader_price],
+    [item.secondary_label || oldItem.secondary_label || 'Giá phụ', oldItem.secondary_price, item.secondary_price],
+  ] as const;
+  return fields
+    .filter(([, before, after]) => !samePrice(before, after))
+    .map(([label, before, after]) => `${label}: ${formatMoney(before, item.currency)} → ${formatMoney(after, item.currency)}`)
+    .join(' · ');
 }
 
 /**
@@ -53,6 +71,7 @@ export function computePriceDiff(
 
     const oldPrice = oldItem.sell_price;
     const newPrice = item.sell_price;
+    const detail = describeOtherPrices(oldItem, item) || undefined;
 
     if (oldPrice !== null && newPrice !== null && Math.abs(newPrice - oldPrice) > 0.0001) {
       const pct = oldPrice > 0 ? Number((((newPrice - oldPrice) / oldPrice) * 100).toFixed(2)) : null;
@@ -71,12 +90,29 @@ export function computePriceDiff(
         new_price: newPrice,
         change_pct: pct,
         unit: item.unit,
+        detail,
       });
 
       return { ...item, prev_sell_price: oldPrice, price_change_pct: pct };
     }
 
-    summary.unchanged += 1;
+    if (detail || !samePrice(oldPrice, newPrice)) {
+      summary.updated += 1;
+      diffRows.push({
+        status: 'other',
+        item_key: item.item_key,
+        sub_group: item.sub_group,
+        item_name: item.item_name,
+        spec: item.spec,
+        old_price: oldPrice,
+        new_price: newPrice,
+        change_pct: null,
+        unit: item.unit,
+        detail,
+      });
+    } else {
+      summary.unchanged += 1;
+    }
     return {
       ...item,
       prev_sell_price: oldPrice,

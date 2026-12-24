@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Upload, Trash2, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import type { DocGroup, PriceCategory, PriceDocument } from '@/types';
 import { deleteVaultDocument, uploadVaultDocument } from '@/lib/dataService';
-import { extractDateFromText, formatDateVN, formatFileSize } from '@/lib/text';
+import { extractDateFromText, formatDateVN, formatFileSize, todayIso } from '@/lib/text';
 
 interface DocumentsAdminTabProps {
   categories: PriceCategory[];
@@ -21,7 +21,7 @@ export const DocumentsAdminTab: React.FC<DocumentsAdminTabProps> = ({
   const [title, setTitle] = useState('');
   const [docGroup, setDocGroup] = useState<DocGroup>('manh_nvl');
   const [categoryCode, setCategoryCode] = useState('');
-  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [effectiveDate, setEffectiveDate] = useState(todayIso);
   const [description, setDescription] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);

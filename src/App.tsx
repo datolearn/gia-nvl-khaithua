@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Search,
   FolderOpen,
   Settings,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Coffee,
 } from 'lucide-react';
+import packageJson from '../package.json';
 import type {
   PriceCategory,
   PriceDocument,
@@ -23,6 +25,7 @@ import type {
   PriceVersion,
   Profile,
 } from '@/types';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import {
   fetchCategories,
@@ -52,7 +55,12 @@ import {
   getWelcomeWish,
 } from '@/components/AuthorBrandingModals';
 
-const APP_VERSION = 'v1.0.19';
+const APP_VERSION = `v${packageJson.version}`;
+
+/** Check for new price versions while the app stays open */
+const AUTO_SYNC_MS = 10 * 60 * 1000;
+/** Offline data older than this is flagged before anyone quotes from it */
+const STALE_AFTER_DAYS = 3;
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 
@@ -72,7 +80,7 @@ export const App: React.FC = () => {
   const [syncing, setSyncing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null);
   const [historyItem, setHistoryItem] = useState<PriceItem | null>(null);
   const [welcomeWish, setWelcomeWish] = useState<string | null>(() => getWelcomeWish());
   const [goodbyeWish, setGoodbyeWish] = useState<string | null>(null);
@@ -94,12 +102,15 @@ export const App: React.FC = () => {
   notesByVersionRef.current = notesByVersion;
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const lastSyncAttemptRef = useRef(0);
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
-  const showToast = useCallback((msg: string) => {
-    setSyncToast(msg);
-    setTimeout(() => setSyncToast((prev) => (prev === msg ? null : prev)), 4000);
+  const showToast = useCallback((msg: string, tone: 'ok' | 'error' = 'ok') => {
+    const toast = { msg, tone };
+    setSyncToast(toast);
+    setTimeout(() => setSyncToast((prev) => (prev === toast ? null : prev)), 5000);
   }, []);
 
   const applySnapshot = useCallback((snap: {
@@ -126,15 +137,27 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const syncAllOnline = useCallback(
+  const runSync = useCallback(
     async (userId: string, focusCategory?: string, silent = false) => {
+      lastSyncAttemptRef.current = Date.now();
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setIsOffline(true);
+        if (!silent) showToast('Máy đang mất mạng, chưa đồng bộ được. Bạn vẫn xem được giá đã lưu.', 'error');
         return;
       }
 
       setSyncing(true);
       try {
+        // 0. An expired session makes every query return nothing, which must not be
+        //    mistaken for a locked account. Keep the cache and just ask to log in again.
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (!sessionData.session) {
+          if (sessionError && isAuthRetryableFetchError(sessionError)) throw sessionError;
+          setProfile(null);
+          setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục xem giá.');
+          return;
+        }
+
         // 1. Always verify account active status first (instant lockout protection)
         const prof = await fetchMyProfile(userId);
         if (!prof || !prof.is_active) {
@@ -154,6 +177,7 @@ export const App: React.FC = () => {
 
         // 2. Fetch catalog metadata
         const prevSig = getVersionSignature(categoriesRef.current);
+        const prevActiveIds = new Set(categoriesRef.current.map((c) => c.active_version_id));
         const [cats, vers, docs] = await Promise.all([
           fetchCategories(),
           fetchVersions(),
@@ -168,13 +192,14 @@ export const App: React.FC = () => {
 
         const nextItemsMap: Record<string, PriceItem[]> = {};
         const nextNotesMap: Record<string, PriceNote[]> = {};
-        let downloadedCount = 0;
 
         await Promise.all(
           activeVersionIds.map(async (vid) => {
             const cachedItems = itemsByVersionRef.current[vid];
             const cachedNotes = notesByVersionRef.current[vid];
-            if (silent && cachedItems && cachedItems.length > 0 && cachedNotes) {
+            const expectedCount = vers.find((v) => v.id === vid)?.item_count;
+            // Published versions never change, so a complete copy does not need re-downloading
+            if (cachedItems && cachedItems.length > 0 && cachedNotes && cachedItems.length === expectedCount) {
               nextItemsMap[vid] = cachedItems;
               nextNotesMap[vid] = cachedNotes;
               return;
@@ -185,7 +210,6 @@ export const App: React.FC = () => {
             ]);
             nextItemsMap[vid] = items;
             nextNotesMap[vid] = notes;
-            downloadedCount += 1;
           })
         );
 
@@ -205,7 +229,7 @@ export const App: React.FC = () => {
         }
 
         // 4. Persist FULL active snapshot into IndexedDB for instant offline viewing
-        await saveOfflineSnapshot({
+        const saved = await saveOfflineSnapshot({
           userId,
           profile: prof,
           lastSyncedAt: nowIso,
@@ -214,10 +238,21 @@ export const App: React.FC = () => {
           itemsByVersion: nextItemsMap,
           notesByVersion: nextNotesMap,
           documents: docs,
-        });
+        }).then(
+          () => true,
+          (err) => {
+            console.error('Offline save failed:', err);
+            return false;
+          }
+        );
 
-        if (downloadedCount > 0 && prevSig && prevSig !== nextSig) {
-          showToast('Đã tự động cập nhật bảng giá mới nhất và lưu sẵn để xem offline!');
+        if (!saved) {
+          showToast('Đã có giá mới nhất nhưng không lưu được bản offline trên máy này.', 'error');
+        } else if (prevSig && prevSig !== nextSig) {
+          const changed = cats
+            .filter((c) => c.active_version_id && !prevActiveIds.has(c.active_version_id))
+            .map((c) => c.name);
+          showToast(changed.length > 0 ? `Có bảng giá mới: ${changed.join(', ')}` : 'Đã cập nhật danh mục bảng giá.');
         } else if (!silent) {
           showToast('Đã đồng bộ & lưu offline thành công.');
         }
@@ -227,14 +262,34 @@ export const App: React.FC = () => {
         if (cached && cached.profile.is_active) {
           applySnapshot(cached);
           setIsOffline(true);
+          if (!silent) showToast('Không kết nối được máy chủ. Đang hiển thị giá đã lưu trên máy.', 'error');
         } else {
           console.error('Sync failed:', err);
+          if (!profileRef.current) {
+            setAuthError('Đăng nhập được nhưng chưa tải được bảng giá. Kiểm tra mạng rồi thử lại.');
+          }
         }
       } finally {
         setSyncing(false);
       }
     },
     [applySnapshot, showToast]
+  );
+
+  // One sync at a time: background checks skip, explicit requests wait for their turn
+  const syncAllOnline = useCallback(
+    async (userId: string, focusCategory?: string, silent = false) => {
+      while (syncInFlightRef.current) {
+        if (silent) return;
+        await syncInFlightRef.current;
+      }
+      const run = runSync(userId, focusCategory, silent).finally(() => {
+        syncInFlightRef.current = null;
+      });
+      syncInFlightRef.current = run;
+      await run;
+    },
+    [runSync]
   );
 
   // Instant-Start Stale-While-Revalidate bootstrap
@@ -254,12 +309,8 @@ export const App: React.FC = () => {
           setIsOffline(true);
           return;
         }
-        if (sessionUserId) {
-          // Silently check for new price versions in the background
-          syncAllOnline(sessionUserId, undefined, true);
-        } else {
-          setIsOffline(true);
-        }
+        // Silently check the session and new price versions in the background
+        syncAllOnline(cached.userId, undefined, true);
         return;
       }
 
@@ -295,9 +346,19 @@ export const App: React.FC = () => {
     const handleOffline = () => {
       setIsOffline(true);
     };
+    // The app is often left open all day, so also check on a timer and when returning to it
+    const checkIfDue = () => {
+      const uid = profileRef.current?.id;
+      if (!uid || Date.now() - lastSyncAttemptRef.current < AUTO_SYNC_MS) return;
+      syncAllOnline(uid, undefined, true);
+    };
+    const timer = window.setInterval(checkIfDue, 60 * 1000);
+    window.addEventListener('focus', checkIfDue);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkIfDue);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -384,6 +445,7 @@ export const App: React.FC = () => {
       setNotesByVersion((prev) => ({ ...prev, [versionId]: notes }));
     } catch (err) {
       console.error('Failed to load historical version:', err);
+      throw err;
     }
   }, []);
 
@@ -443,13 +505,16 @@ export const App: React.FC = () => {
     );
   }
 
+  const offlineDays = lastSyncedAt ? Math.floor((Date.now() - new Date(lastSyncedAt).getTime()) / 86_400_000) : 0;
+
   const totalCachedRows = Object.values(itemsByVersion).reduce((sum, arr) => sum + arr.length, 0);
 
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
       <UpdateBanner />
 
-      {/* Startup Welcome Wish Toast */}
+      {/* Toasts stack above the footer, clear of the search and filter controls */}
+      <div className="fixed bottom-10 right-5 z-50 flex flex-col items-end gap-2" aria-live="polite">
       {welcomeWish && (
         <WelcomeToast
           message={welcomeWish}
@@ -458,16 +523,20 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Closing Goodbye Wish Overlay */}
-      {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
-
-      {/* Sync Toast Notification */}
       {syncToast && (
-        <div className="fixed bottom-10 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{syncToast}</span>
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-[13px] font-semibold shadow-xl border border-slate-700 max-w-md">
+          {syncToast.tone === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          )}
+          <span>{syncToast.msg}</span>
         </div>
       )}
+      </div>
+
+      {/* Closing Goodbye Wish Overlay */}
+      {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
 
       {/* Top Desktop App Header */}
       <header className="h-[60px] bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950 text-white px-5 flex items-center justify-between gap-4 shrink-0 shadow-md border-b border-slate-800">
@@ -572,6 +641,16 @@ export const App: React.FC = () => {
           </div>
         </div>
       </header>
+
+      {isOffline && offlineDays >= STALE_AFTER_DAYS && (
+        <div className="bg-amber-100 border-b border-amber-300 text-amber-950 px-5 py-2 text-[13px] flex items-center gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>
+            Giá trên máy này đã <strong>{offlineDays} ngày</strong> chưa cập nhật. Hãy kết nối mạng và đồng bộ trước khi
+            báo giá cho khách.
+          </span>
+        </div>
+      )}
 
       {/* Active Workspace View */}
       <main className="flex-1 min-h-0 overflow-hidden">

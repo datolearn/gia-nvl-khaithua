@@ -73,6 +73,12 @@ export function formatDateVN(isoDate: string | null | undefined): string {
   return isoDate;
 }
 
+/** Today as YYYY-MM-DD in local time (toISOString is UTC, i.e. yesterday before 7 AM in Vietnam). */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

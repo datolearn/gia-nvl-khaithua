@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Award, Coffee, Heart, Sparkles, X, PartyPopper } from 'lucide-react';
 
 const MORNING_WISHES = [
@@ -61,13 +61,17 @@ interface WelcomeToastProps {
 }
 
 export const WelcomeToast: React.FC<WelcomeToastProps> = ({ message, userName, onClose }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Run once: re-renders of the app must not restart the countdown
   useEffect(() => {
-    const t = setTimeout(onClose, 5000);
+    const t = setTimeout(() => onCloseRef.current(), 5000);
     return () => clearTimeout(t);
-  }, [onClose]);
+  }, []);
 
   return (
-    <div className="fixed top-16 right-4 z-50 max-w-md w-[calc(100%-2rem)] animate-[fadeIn_0.25s_ease-out]">
+    <div className="max-w-md">
       <div className="rounded-2xl bg-gradient-to-r from-[#1F3864] via-blue-900 to-indigo-900 text-white shadow-2xl border border-blue-400/30 p-4 flex items-start gap-3">
         <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0 mt-0.5">
           <Sparkles className="w-5 h-5 text-amber-300" />

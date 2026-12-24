@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { ParsedWorkbookResult, ParseWarning, PriceItem, PriceNote } from '@/types';
+import { parseAmount } from './numberInput';
 import { buildSearchText, extractDateFromText, normalizeKeySegment } from './text';
 
 function cellStr(val: unknown): string {
@@ -22,6 +23,11 @@ function cellNum(val: unknown): number | null {
   const cleaned = s.replace(/,/g, '').replace(/\s+/g, '');
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Price cell in the standard template: text such as "28.700" means 28,700, not 28.7 */
+function cellPrice(val: unknown): number | null {
+  return typeof val === 'string' ? parseAmount(val) : cellNum(val);
 }
 
 function isErrorCell(val: unknown): boolean {
@@ -1132,9 +1138,9 @@ function parseStandardTemplate(
         itemName = cellSingleLine(row[3]);
         spec = cellSingleLine(row[4]);
         unit = cellSingleLine(row[5]) || 'đ/kg';
-        workerPrice = cellNum(row[6]);
-        sellPrice = cellNum(row[7]);
-        secondaryPrice = cellNum(row[8]);
+        workerPrice = cellPrice(row[6]);
+        sellPrice = cellPrice(row[7]);
+        secondaryPrice = cellPrice(row[8]);
         secondaryLabel = cellSingleLine(row[9]);
         note = cellSingleLine(row[10]);
       } else {
@@ -1144,8 +1150,8 @@ function parseStandardTemplate(
         itemName = cellSingleLine(row[2]);
         spec = cellSingleLine(row[3]);
         unit = cellSingleLine(row[4]) || 'đ/kg';
-        sellPrice = cellNum(row[5]);
-        secondaryPrice = cellNum(row[6]);
+        sellPrice = cellPrice(row[5]);
+        secondaryPrice = cellPrice(row[6]);
         secondaryLabel = cellSingleLine(row[7]);
         note = cellSingleLine(row[8]);
       }

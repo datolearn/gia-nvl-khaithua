@@ -139,6 +139,12 @@ export const VersionsTab: React.FC<VersionsTabProps> = ({ categories, versions, 
                           ▼{v.diff_summary.decreased}
                         </span>
                       )}
+                      {(v.diff_summary?.updated ?? 0) >
+                        (v.diff_summary?.increased ?? 0) + (v.diff_summary?.decreased ?? 0) && (
+                        <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 font-semibold">
+                          {v.diff_summary.updated - v.diff_summary.increased - v.diff_summary.decreased} giá CN/phụ
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-2.5 text-center">

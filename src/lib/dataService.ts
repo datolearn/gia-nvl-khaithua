@@ -278,14 +278,22 @@ export async function publishNewPriceVersion(params: {
         sort_order: n.sort_order || idx + 1,
       }))
     );
-    if (noteErr) throw noteErr;
+    if (noteErr) {
+      await supabase.from('price_versions').delete().eq('id', versionId);
+      throw noteErr;
+    }
   }
 
   onProgress?.('Đang kích hoạt phiên bản mới cho toàn công ty...');
   const { error: actErr } = await supabase.rpc('activate_price_version', {
     p_version_id: versionId,
   });
-  if (actErr) throw actErr;
+  if (actErr) {
+    // Outcome is unknown on a dropped connection, so keep the version instead of deleting it
+    throw new Error(
+      `Dữ liệu đã tải lên nhưng chưa xác nhận được việc kích hoạt (${actErr.message}). Hãy vào "Phiên bản & Khôi phục" để kiểm tra và kích hoạt "${versionLabel}", không cần tải lại file.`
+    );
+  }
 
   return { ...(versionRow as PriceVersion), is_active: true };
 }
