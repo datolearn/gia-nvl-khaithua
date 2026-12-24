@@ -1236,15 +1236,23 @@ export const LookupView: React.FC<LookupViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div
+              className={`bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden ${
+                showManhLayout ? 'max-w-[820px]' : ''
+              }`}
+            >
               <div className="overflow-x-auto">
                 <table className={`w-full border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
                   <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 border-b-2 border-slate-300">
-                    <tr>
+                    <tr className={showManhLayout ? 'divide-x divide-slate-200/80' : ''}>
                       {searchAllCategories && (
                         <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
                       )}
-                      <th className="px-2.5 py-2.5 text-left font-bold w-[124px]">
+                      <th
+                        className={`px-3 py-2.5 text-left font-bold ${
+                          showManhLayout ? 'w-[220px]' : 'w-[124px]'
+                        }`}
+                      >
                         {showGiaCongLayout ? 'Phân loại' : 'Nhóm / Loại'}
                       </th>
                       {showGiaCongLayout && (
@@ -1254,13 +1262,13 @@ export const LookupView: React.FC<LookupViewProps> = ({
                         <>
                           <th
                             onClick={() => toggleSort('gsm')}
-                            className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                            className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap w-[135px] cursor-pointer hover:text-blue-700 select-none"
                           >
                             Định lượng (g/m²){renderSortIcon('gsm')}
                           </th>
                           <th
                             onClick={() => toggleSort('width_cm')}
-                            className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                            className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap w-[125px] cursor-pointer hover:text-blue-700 select-none"
                           >
                             Khổ rộng (cm){renderSortIcon('width_cm')}
                           </th>
@@ -1316,7 +1324,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           key={item.id ?? `${rowKey}_${idx}`}
                           onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : onOpenHistory(item))}
                           title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
-                          className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group"
+                          className={`even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group ${
+                            showManhLayout ? 'divide-x divide-slate-100' : ''
+                          }`}
                         >
                           {searchAllCategories && (
                             <td className={`${numPad} text-[11.5px] whitespace-nowrap`}>
@@ -1352,10 +1362,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           )}
                           {showManhLayout ? (
                             <>
-                              <td className={`${rowPad} text-right font-mono font-semibold text-slate-800`}>
+                              <td className={`${numPad} text-center font-mono font-bold text-slate-800`}>
                                 {item.gsm}
                               </td>
-                              <td className={`${rowPad} text-right font-mono font-semibold text-slate-800`}>
+                              <td className={`${numPad} text-center font-mono font-bold text-slate-800`}>
                                 {item.width_cm}
                               </td>
                             </>
