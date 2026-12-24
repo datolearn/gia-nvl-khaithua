@@ -122,7 +122,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
       <div className="bg-white border-b border-slate-200 px-6 py-4 space-y-3 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-slate-900">
               Kho Tài Liệu Bảng Giá Gốc (PDF Ký Duyệt · Word · Ảnh · Quy Định)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -189,7 +189,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
                           {doc.file_type}
                         </span>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-700 leading-snug line-clamp-2">
+                      <h3 className="text-[14.5px] font-bold text-slate-900 group-hover:text-blue-700 leading-snug line-clamp-2">
                         {doc.title}
                       </h3>
                       {doc.description && (

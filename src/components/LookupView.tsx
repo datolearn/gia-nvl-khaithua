@@ -20,6 +20,9 @@ import {
   ArrowDown,
   AlignJustify,
   Sparkles,
+  Scissors,
+  Package,
+  Calculator,
 } from 'lucide-react';
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { formatDateVN, formatMoney, removeVietnameseTones } from '@/lib/text';
@@ -37,11 +40,69 @@ interface LookupViewProps {
   onOpenHistory: (item: PriceItem) => void;
 }
 
-const GROUP_LABELS: Record<string, string> = {
-  manh: 'Manh PP',
-  gia_cong: 'Gia công May / Cắt',
-  nvl_phu: 'NVL Phụ trợ',
-  tham_khao: 'Thùng & XNK',
+const GROUP_THEME: Record<
+  string,
+  {
+    label: string;
+    icon: React.ReactNode;
+    headerBg: string;
+    headerText: string;
+    accentBorder: string;
+    activeCard: string;
+    activeMeta: string;
+    activeDot: string;
+    idleDot: string;
+    hoverCard: string;
+  }
+> = {
+  manh: {
+    label: 'Manh PP',
+    icon: <Layers className="w-3.5 h-3.5" />,
+    headerBg: 'bg-blue-100/90 border-blue-200',
+    headerText: 'text-blue-900',
+    accentBorder: 'border-l-blue-600',
+    activeCard: 'bg-blue-600 text-white border-blue-700 shadow-sm',
+    activeMeta: 'text-blue-100',
+    activeDot: 'bg-white',
+    idleDot: 'bg-blue-500',
+    hoverCard: 'hover:bg-blue-50/90 hover:border-blue-200',
+  },
+  gia_cong: {
+    label: 'Gia công May / Cắt',
+    icon: <Scissors className="w-3.5 h-3.5" />,
+    headerBg: 'bg-emerald-100/90 border-emerald-200',
+    headerText: 'text-emerald-900',
+    accentBorder: 'border-l-emerald-600',
+    activeCard: 'bg-emerald-600 text-white border-emerald-700 shadow-sm',
+    activeMeta: 'text-emerald-100',
+    activeDot: 'bg-white',
+    idleDot: 'bg-emerald-500',
+    hoverCard: 'hover:bg-emerald-50/90 hover:border-emerald-200',
+  },
+  nvl_phu: {
+    label: 'NVL Phụ trợ',
+    icon: <Package className="w-3.5 h-3.5" />,
+    headerBg: 'bg-amber-100/90 border-amber-200',
+    headerText: 'text-amber-900',
+    accentBorder: 'border-l-amber-500',
+    activeCard: 'bg-amber-500 text-white border-amber-600 shadow-sm',
+    activeMeta: 'text-amber-50',
+    activeDot: 'bg-white',
+    idleDot: 'bg-amber-500',
+    hoverCard: 'hover:bg-amber-50/90 hover:border-amber-200',
+  },
+  tham_khao: {
+    label: 'Thùng & XNK',
+    icon: <Calculator className="w-3.5 h-3.5" />,
+    headerBg: 'bg-violet-100/90 border-violet-200',
+    headerText: 'text-violet-900',
+    accentBorder: 'border-l-violet-600',
+    activeCard: 'bg-violet-600 text-white border-violet-700 shadow-sm',
+    activeMeta: 'text-violet-100',
+    activeDot: 'bg-white',
+    idleDot: 'bg-violet-500',
+    hoverCard: 'hover:bg-violet-50/90 hover:border-violet-200',
+  },
 };
 
 const QUICK_HINTS: Record<string, string[]> = {
@@ -400,33 +461,39 @@ export const LookupView: React.FC<LookupViewProps> = ({
   }, [isCartonCategory, sourceItems]);
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
-  const rowPad = compact ? 'py-1.5 px-3' : 'py-2.5 px-3.5';
+  const rowPad = compact ? 'py-2 px-3.5' : 'py-3 px-4';
 
   return (
     <div className="flex h-full overflow-hidden">
-      {/* Collapsible Left Category Rail */}
+      {/* Colorful Collapsible Left Category Rail */}
       {sidebarOpen && (
-        <aside className="w-60 shrink-0 bg-white border-r border-slate-200 flex flex-col overflow-y-auto">
-          <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between">
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Danh mục bảng giá</div>
+        <aside className="w-[276px] shrink-0 bg-slate-100/90 border-r border-slate-300/80 flex flex-col overflow-y-auto">
+          <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between sticky top-0 z-10">
+            <div className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+              Danh mục bảng giá
+            </div>
             <button
               onClick={() => setSidebarOpen(false)}
               title="Thu gọn thanh danh mục"
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
             >
               <PanelLeftClose className="w-4 h-4" />
             </button>
           </div>
-          <div className="p-2 space-y-3.5">
+          <div className="p-2.5 space-y-4">
             {(['manh', 'gia_cong', 'nvl_phu', 'tham_khao'] as const).map((gKey) => {
               const list = groupedCategories[gKey] ?? [];
               if (!list.length) return null;
+              const theme = GROUP_THEME[gKey];
               return (
-                <div key={gKey}>
-                  <div className="px-2 mb-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    {GROUP_LABELS[gKey]}
+                <div key={gKey} className="space-y-1.5">
+                  <div
+                    className={`px-3 py-1.5 rounded-lg border flex items-center gap-2 text-xs font-bold uppercase tracking-wide ${theme.headerBg} ${theme.headerText}`}
+                  >
+                    {theme.icon}
+                    <span>{theme.label}</span>
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="space-y-1.5 pl-0.5">
                     {list.map((cat) => {
                       const isSelected = !searchAllCategories && selectedCategory?.code === cat.code;
                       const activeVer = versions.find((v) => v.id === cat.active_version_id);
@@ -438,25 +505,35 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             onSelectCategory(cat.code);
                           }}
                           title={cat.description}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                          className={`w-full text-left px-3 py-2.5 rounded-xl border border-l-4 transition cursor-pointer ${
                             isSelected
-                              ? 'bg-blue-50 text-blue-800 font-semibold border border-blue-200/90 shadow-2xs'
-                              : 'text-slate-700 hover:bg-slate-100 border border-transparent'
+                              ? theme.activeCard
+                              : `bg-white text-slate-800 border-slate-200/90 ${theme.accentBorder} ${theme.hoverCard}`
                           }`}
                         >
-                          <div className="flex items-start gap-2">
+                          <div className="flex items-start gap-2.5">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${
-                                activeVer ? (isSelected ? 'bg-blue-600' : 'bg-emerald-500') : 'bg-slate-300'
+                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                isSelected
+                                  ? theme.activeDot
+                                  : activeVer
+                                  ? theme.idleDot
+                                  : 'bg-slate-300'
                               }`}
                             />
                             <div className="min-w-0 flex-1">
-                              <div className="text-[12.5px] leading-snug">{cat.name}</div>
-                              <div className="flex items-center justify-between text-[10.5px] mt-0.5 text-slate-400">
+                              <div className="text-[13.5px] font-bold leading-snug">{cat.name}</div>
+                              <div
+                                className={`flex items-center justify-between text-[11.5px] mt-1 ${
+                                  isSelected ? theme.activeMeta : 'text-slate-500'
+                                }`}
+                              >
                                 {activeVer ? (
                                   <>
                                     <span>{formatDateVN(activeVer.effective_date)}</span>
-                                    <span>{activeVer.item_count.toLocaleString('vi-VN')} dòng</span>
+                                    <span className="font-semibold">
+                                      {activeVer.item_count.toLocaleString('vi-VN')} dòng
+                                    </span>
                                   </>
                                 ) : (
                                   <span className="italic">Chưa cập nhật</span>
@@ -492,11 +569,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 </button>
               )}
               <div className="min-w-0">
-                <h2 className="text-[15px] font-bold text-slate-900 truncate">
+                <h2 className="text-lg font-bold text-slate-900 truncate leading-tight">
                   {searchAllCategories ? 'Tìm kiếm toàn bộ bảng giá công ty' : selectedCategory?.name}
                 </h2>
                 {!searchAllCategories && selectedCategory?.description && (
-                  <p className="text-[11px] text-slate-500 truncate">{selectedCategory.description}</p>
+                  <p className="text-xs text-slate-500 truncate mt-0.5">{selectedCategory.description}</p>
                 )}
               </div>
             </div>
@@ -995,8 +1072,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
               <div className="overflow-x-auto">
-                <table className={`w-full border-collapse ${compact ? 'text-[12.5px]' : 'text-[13px]'}`}>
-                  <thead className="bg-slate-50 text-slate-600 text-[11px] uppercase sticky top-0 z-10 border-b border-slate-200">
+                <table className={`w-full border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
+                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase sticky top-0 z-10 border-b-2 border-slate-300">
                     <tr>
                       {searchAllCategories && (
                         <th className="px-3.5 py-2.5 text-left font-semibold whitespace-nowrap">Danh mục</th>
@@ -1041,12 +1118,12 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           Đơn giá CN{renderSortIcon('worker_price')}
                         </th>
                       )}
-                      <th
-                        onClick={() => toggleSort('sell_price')}
-                        className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
-                      >
-                        Giá bán{renderSortIcon('sell_price')}
-                      </th>
+                        <th
+                          onClick={() => toggleSort('sell_price')}
+                          className="px-4 py-3 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                        >
+                          Giá bán{renderSortIcon('sell_price')}
+                        </th>
                       {hasSecondaryCol && (
                         <th className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap">Giá phụ / Tham chiếu</th>
                       )}
@@ -1069,7 +1146,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           key={item.id ?? `${rowKey}_${idx}`}
                           onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : onOpenHistory(item))}
                           title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
-                          className="hover:bg-blue-50/55 transition cursor-pointer group"
+                          className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group"
                         >
                           {searchAllCategories && (
                             <td className={`${rowPad} text-[11.5px] whitespace-nowrap`}>
@@ -1131,16 +1208,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             </>
                           )}
                           {hasLeaderCol && (
-                            <td className={`${rowPad} text-right font-mono text-slate-600 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
                               {formatMoney(item.leader_price, item.currency)}
                             </td>
                           )}
                           {hasWorkerCol && (
-                            <td className={`${rowPad} text-right font-mono font-medium text-emerald-700 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
                               {formatMoney(item.worker_price, item.currency)}
                             </td>
                           )}
-                          <td className={`${rowPad} text-right font-mono font-bold text-blue-800 whitespace-nowrap`}>
+                          <td className={`${rowPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
                             {formatMoney(item.sell_price, item.currency)}
                           </td>
                           {hasSecondaryCol && (
@@ -1159,7 +1236,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               )}
                             </td>
                           )}
-                          <td className={`${rowPad} text-center text-xs text-slate-500 whitespace-nowrap`}>
+                          <td className={`${rowPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
                             {item.unit}
                           </td>
                           <td className={`${rowPad} text-right whitespace-nowrap`}>

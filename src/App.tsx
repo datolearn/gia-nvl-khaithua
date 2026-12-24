@@ -348,42 +348,42 @@ export const App: React.FC = () => {
       )}
 
       {/* Top Desktop App Header */}
-      <header className="h-14 bg-slate-900 text-white px-4 flex items-center justify-between gap-4 shrink-0 shadow-sm">
+      <header className="h-[60px] bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950 text-white px-5 flex items-center justify-between gap-4 shrink-0 shadow-md border-b border-slate-800">
         <div className="flex items-center gap-6 min-w-0">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-extrabold text-sm tracking-tight">
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-base tracking-tight shadow-sm">
               KT
             </div>
             <div className="leading-tight">
-              <div className="text-sm font-bold tracking-tight">Bảng Giá NVL</div>
-              <div className="text-[10px] text-slate-400">Khải Thừa Việt Nam</div>
+              <div className="text-[15px] font-bold tracking-tight">Bảng Giá NVL</div>
+              <div className="text-[11px] text-slate-300">Khải Thừa Việt Nam</div>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex items-center gap-1.5">
             <button
               onClick={() => setActiveTab('lookup')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-bold transition cursor-pointer ${
                 activeTab === 'lookup'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-200 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-4 h-4" />
               Tra cứu Bảng giá
             </button>
 
             <button
               onClick={() => setActiveTab('documents')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-bold transition cursor-pointer ${
                 activeTab === 'documents'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-200 hover:text-white hover:bg-slate-800'
               }`}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
+              <FolderOpen className="w-4 h-4" />
               Kho Tài liệu gốc
-              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/15 text-[10px]">
+              <span className="ml-0.5 px-2 py-0.5 rounded-full bg-white/20 text-[11px]">
                 {documents.length}
               </span>
             </button>
@@ -391,13 +391,13 @@ export const App: React.FC = () => {
             {profile.role === 'admin' && (
               <button
                 onClick={() => setActiveTab('admin')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-bold transition cursor-pointer ${
                   activeTab === 'admin'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-indigo-200 hover:text-white hover:bg-slate-800'
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'text-violet-200 hover:text-white hover:bg-slate-800'
                 }`}
               >
-                <Settings className="w-3.5 h-3.5" />
+                <Settings className="w-4 h-4" />
                 Quản trị (Admin)
               </button>
             )}
@@ -515,7 +515,7 @@ export const App: React.FC = () => {
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
           </span>
-          <span className="text-slate-500 font-mono">v1.0.7</span>
+          <span className="text-slate-400 font-bold">v1.0.8</span>
         </div>
       </footer>
     </div>

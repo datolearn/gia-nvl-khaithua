@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+  --font-mono: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+}
+
 @layer base {
   html,
   body,
@@ -7,25 +12,42 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Keep numeric columns crisp and vertically aligned in Arial */
+  .font-mono {
+    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
   }
 }
 
-/* Custom sleek scrollbars for dense Windows desktop tables */
+/* Clear, comfortable scrollbars for Windows desktop tables */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #f1f5f9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
+  background: #94a3b8;
+  border-radius: 5px;
+  border: 2px solid #f1f5f9;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #64748b;
 }

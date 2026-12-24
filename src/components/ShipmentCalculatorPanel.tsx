@@ -212,10 +212,10 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
             <Calculator className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold leading-tight">
+            <h3 className="text-[15px] font-bold leading-tight">
               Công cụ Tính chi phí LCL & Air Shipment
             </h3>
-            <p className="text-[10.5px] text-blue-100/90">
+            <p className="text-xs text-blue-100/95">
               Đơn giá cố định tự lấy từ bảng giá — chỉ cần nhập {mode === 'LCL' ? 'số khối (CBM)' : 'trọng lượng (GW kg)'} để ra tổng chi phí ngay
             </p>
           </div>
@@ -452,8 +452,8 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
           {showBreakdown && (
             <div className="mt-2 border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <table className="w-full text-[13.5px]">
+                <thead className="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs">
                   <tr>
                     <th className="px-3 py-1.5 w-8 text-center">Áp</th>
                     <th className="px-3 py-1.5 text-left">Hạng mục chi phí</th>

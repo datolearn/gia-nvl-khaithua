@@ -236,10 +236,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               <Calculator className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold leading-tight">
+              <h3 className="text-[15px] font-bold leading-tight">
                 Tính giá Thùng Carton ({layerType} lớp)
               </h3>
-              <p className="text-[10.5px] text-blue-100/90 font-mono">
+              <p className="text-xs text-blue-100/95">
                 m² = ((R + D) × 2 + 0.05) × (R + C) · Đơn giá cố định, chỉ cần nhập size & số pc
               </p>
             </div>
@@ -307,7 +307,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
           <div className="lg:col-span-7 space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Rộng / 宽 ({unitMode})
                 </label>
                 <input
@@ -316,12 +316,12 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   value={widthStr}
                   onChange={(e) => setWidthStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.40' : '40'}
-                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
+                  className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Dài / 长 ({unitMode})
                 </label>
                 <input
@@ -330,12 +330,12 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   value={lengthStr}
                   onChange={(e) => setLengthStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.46' : '46'}
-                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
+                  className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Cao / 高 ({unitMode})
                 </label>
                 <input
@@ -344,12 +344,12 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   value={heightStr}
                   onChange={(e) => setHeightStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.18' : '18'}
-                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
+                  className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-blue-800 mb-1">
+                <label className="block text-xs font-bold text-blue-800 mb-1.5">
                   Số pc / thùng
                 </label>
                 <input
@@ -361,7 +361,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     setManualLaborStr('');
                   }}
                   placeholder="50"
-                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-blue-50 border border-blue-300 text-blue-900 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                  className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-blue-50 border border-blue-400 text-blue-950 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
                 />
               </div>
             </div>
@@ -628,8 +628,8 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50/70 text-slate-600 border-b border-slate-200">
+            <table className="w-full text-[13.5px]">
+              <thead className="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs">
                 <tr>
                   <th className="px-3.5 py-2 text-left font-semibold">Số PC / hộp</th>
                   <th className="px-3.5 py-2 text-right font-semibold">ĐG CN (+5%)</th>
