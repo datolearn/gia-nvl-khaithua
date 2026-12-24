@@ -77,6 +77,13 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
   const [manualLaborStr, setManualLaborStr] = useState('');
   const [copied, setCopied] = useState(false);
 
+  // Sync when defaultPricePerM2 updates from loaded Supabase data
+  React.useEffect(() => {
+    if (defaultPricePerM2 > 0) {
+      setPricePerM2Str(String(defaultPricePerM2));
+    }
+  }, [defaultPricePerM2]);
+
   const unitModeRef = React.useRef(unitMode);
   unitModeRef.current = unitMode;
 

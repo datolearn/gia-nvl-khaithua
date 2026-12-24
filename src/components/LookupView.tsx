@@ -24,6 +24,7 @@ import {
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { formatDateVN, formatMoney, removeVietnameseTones } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
+import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
 
 interface LookupViewProps {
   categories: PriceCategory[];
@@ -170,6 +171,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const isManhCategory = selectedCategory?.group_type === 'manh';
   const isGiaCongCategory = selectedCategory?.group_type === 'gia_cong';
   const isCartonCategory = selectedCategory?.code === 'thung_carton' && !searchAllCategories;
+  const isShipmentCategory = selectedCategory?.code === 'chi_phi_xnk' && !searchAllCategories;
   const showManhLayout = isManhCategory && !searchAllCategories;
   const showGiaCongLayout = isGiaCongCategory && !searchAllCategories;
 
@@ -384,6 +386,18 @@ export const LookupView: React.FC<LookupViewProps> = ({
       });
     }
   };
+
+  const cartonDefaultPricePerM2 = useMemo(() => {
+    if (!isCartonCategory) return 12000;
+    for (const it of sourceItems) {
+      const m = it.note.match(/([\d.,]+)\s*đ\/m²/i);
+      if (m) {
+        const val = Number(m[1].replace(/[.,]/g, ''));
+        if (Number.isFinite(val) && val > 0) return val;
+      }
+    }
+    return 12000;
+  }, [isCartonCategory, sourceItems]);
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
   const rowPad = compact ? 'py-1.5 px-3' : 'py-2.5 px-3.5';
@@ -843,9 +857,21 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
         </div>
 
+        {/* Scrollable Content Region (unified scroll when calculators are shown so nothing clips on small laptops) */}
+        <div
+          className={`flex-1 min-h-0 flex flex-col ${
+            isCartonCategory || isShipmentCategory ? 'overflow-y-auto' : 'overflow-hidden'
+          }`}
+        >
+
         {/* Interactive Carton 5-layer Calculator */}
         {isCartonCategory && (
-          <CartonCalculatorPanel defaultPricePerM2={12000} externalPreset={cartonPreset} />
+          <CartonCalculatorPanel defaultPricePerM2={cartonDefaultPricePerM2} externalPreset={cartonPreset} />
+        )}
+
+        {/* Interactive LCL & Air Shipment Calculator */}
+        {isShipmentCategory && (
+          <ShipmentCalculatorPanel items={sourceItems} />
         )}
 
         {/* Exact Manh PP Result Hero Card */}
@@ -939,7 +965,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
         )}
 
         {/* Main Pricing Table */}
-        <div className="flex-1 overflow-auto p-4 pt-2.5">
+        <div
+          className={`p-4 pt-2.5 ${
+            isCartonCategory || isShipmentCategory ? 'shrink-0' : 'flex-1 overflow-auto'
+          }`}
+        >
           {sourceItems.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 p-6 text-center">
               <Layers className="w-10 h-10 text-slate-300 mb-2" />
@@ -1204,6 +1234,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
               </span>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>
