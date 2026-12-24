@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, User, Eye, EyeOff, ShieldCheck, AlertCircle, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { clearOfflineSnapshot } from '@/lib/offlineCache';
 import { loginIdToEmail } from '@/lib/text';
 
 interface LoginScreenProps {
@@ -84,6 +85,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
       });
       if (signInError) {
         if (signInError.message.toLowerCase().includes('banned')) {
+          await clearOfflineSnapshot();
           setError('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản trị viên công ty.');
         } else if (signInError.message.toLowerCase().includes('invalid login')) {
           setError('ID đăng nhập hoặc mật khẩu không chính xác.');

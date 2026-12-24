@@ -24,7 +24,8 @@ import { parseExcelBuffer } from '@/lib/excelParsers';
 import { computePriceDiff } from '@/lib/diffEngine';
 import { downloadStandardExcelTemplate, STANDARD_TEMPLATE_CATEGORIES } from '@/lib/excelTemplates';
 import { publishNewPriceVersion } from '@/lib/dataService';
-import { buildSearchText, formatMoney, normalizeKeySegment } from '@/lib/text';
+import { itemToQuickRow, quickRowsToItems, type QuickRow } from '@/lib/quickEdit';
+import { formatMoney, todayIso } from '@/lib/text';
 
 interface UploadPublishTabProps {
   categories: PriceCategory[];
@@ -34,17 +35,9 @@ interface UploadPublishTabProps {
   onPublished: (categoryCode: string) => Promise<void>;
 }
 
-interface QuickRow {
-  sub_group: string;
-  item_code: string;
-  item_name: string;
-  spec: string;
-  unit: string;
-  sell_price: string;
-  secondary_price: string;
-  secondary_label: string;
-  note: string;
-}
+/** Biến động từ mức này trở lên phải được Admin xác nhận trước khi phát hành */
+const RISKY_CHANGE_PCT = 30;
+const RISKY_REMOVED_RATIO = 0.2;
 
 export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   categories,
@@ -58,12 +51,15 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<ParsedWorkbookResult | null>(null);
   const [versionLabel, setVersionLabel] = useState('');
-  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [diffFilter, setDiffFilter] = useState<'changed' | 'all' | 'added' | 'increased' | 'decreased' | 'removed'>('changed');
+  const [effectiveDate, setEffectiveDate] = useState(todayIso);
+  const [diffFilter, setDiffFilter] = useState<
+    'changed' | 'all' | 'added' | 'increased' | 'decreased' | 'other' | 'removed'
+  >('changed');
   const [publishing, setPublishing] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [confirmedRisk, setConfirmedRisk] = useState(false);
 
   // Quick manual editor state (for Quai, VKD/PE, OPP)
   const [quickRows, setQuickRows] = useState<QuickRow[]>([]);
@@ -100,27 +96,17 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     setSelectedFile(null);
 
     if (currentActiveItems.length > 0) {
-      setQuickRows(
-        currentActiveItems.map((it) => ({
-          sub_group: it.sub_group,
-          item_code: it.item_code,
-          item_name: it.item_name,
-          spec: it.spec,
-          unit: it.unit,
-          sell_price: it.sell_price !== null ? String(it.sell_price) : '',
-          secondary_price: it.secondary_price !== null ? String(it.secondary_price) : '',
-          secondary_label: it.secondary_label,
-          note: it.note,
-        }))
-      );
+      setQuickRows(currentActiveItems.map(itemToQuickRow));
     } else {
       setQuickRows([
         {
           sub_group: selectedCategory?.name ?? '',
+          section: '',
           item_code: '1',
           item_name: '',
           spec: '',
           unit: categoryCode === 'nvl_opp' ? 'đ/m²' : 'đ/kg',
+          worker_price: '',
           sell_price: '',
           secondary_price: '',
           secondary_label: categoryCode === 'nvl_quai' ? 'Loại AB' : '',
@@ -128,7 +114,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
         },
       ]);
     }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso();
     setEffectiveDate(today);
     setVersionLabel(`Cập nhật ${today.split('-').reverse().join('/')}`);
   };
@@ -142,8 +128,9 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     try {
       const ab = await file.arrayBuffer();
       const result = parseExcelBuffer(ab, categoryCode, file.name);
+      setConfirmedRisk(false);
       setParsed(result);
-      const eff = result.detectedEffectiveDate ?? new Date().toISOString().slice(0, 10);
+      const eff = result.detectedEffectiveDate ?? todayIso();
       setEffectiveDate(eff);
       const dVN = eff.split('-').reverse().join('/');
       setVersionLabel(`Bảng giá ${dVN}`);
@@ -155,56 +142,26 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
 
   const handlePreviewQuickRows = () => {
     setError(null);
-    const items: PriceItem[] = [];
-    const seen = new Set<string>();
-    quickRows.forEach((r, idx) => {
-      const name = r.item_name.trim();
-      const sp = r.sell_price.trim() ? Number(r.sell_price.replace(/,/g, '')) : null;
-      const sec = r.secondary_price.trim() ? Number(r.secondary_price.replace(/,/g, '')) : null;
-      if (!name || (sp === null && sec === null)) return;
-
-      const sub = r.sub_group.trim() || selectedCategory?.name || '';
-      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(sub)}|${normalizeKeySegment(name)}|${normalizeKeySegment(r.spec || 'STD')}`;
-      let key = baseKey;
-      let dup = 2;
-      while (seen.has(key)) key = `${baseKey}_${dup++}`;
-      seen.add(key);
-
-      items.push({
-        category_code: categoryCode,
-        item_key: key,
-        sub_group: sub,
-        section: sub,
-        item_code: r.item_code.trim() || String(idx + 1),
-        item_name: name,
-        spec: r.spec.trim(),
-        gsm: null,
-        width_cm: null,
-        unit: r.unit.trim() || 'đ/kg',
-        currency: 'VND',
-        worker_price: null,
-        leader_price: null,
-        sell_price: sp,
-        secondary_price: sec,
-        secondary_label: r.secondary_label.trim(),
-        prev_sell_price: null,
-        price_change_pct: null,
-        sheet_effective_date: effectiveDate,
-        note: r.note.trim(),
-        search_text: buildSearchText(sub, r.item_code, name, r.spec, r.note),
-        sort_order: items.length + 1,
-      });
+    const { items, errors } = quickRowsToItems(quickRows, {
+      categoryCode,
+      defaultGroup: selectedCategory?.name ?? '',
+      effectiveDate,
     });
-
+    if (errors.length > 0) {
+      setParsed(null);
+      setError(errors.slice(0, 5).join(' ') + (errors.length > 5 ? ` ...và ${errors.length - 5} dòng khác.` : ''));
+      return;
+    }
     if (items.length === 0) {
       setError('Vui lòng nhập ít nhất 1 mặt hàng có tên và đơn giá hợp lệ.');
       return;
     }
 
+    setConfirmedRisk(false);
     setParsed({
       categoryCode,
       items,
-      notes: [],
+      notes: currentActiveNotes,
       warnings: [],
       skippedHiddenSheets: [],
       parsedSheets: ['Nhập nhanh trong app'],
@@ -223,6 +180,23 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     if (diffFilter === 'changed') return diffResult.diffRows.filter((r) => r.status !== 'unchanged');
     return diffResult.diffRows.filter((r) => r.status === diffFilter);
   }, [diffResult, diffFilter]);
+
+  const risks = useMemo(() => {
+    if (!diffResult || currentActiveItems.length === 0) return [];
+    const list: string[] = [];
+    const bigJumps = diffResult.diffRows.filter(
+      (r) => r.change_pct !== null && Math.abs(r.change_pct) >= RISKY_CHANGE_PCT
+    ).length;
+    if (bigJumps > 0) {
+      list.push(`${bigJumps.toLocaleString('vi-VN')} dòng có giá bán tăng/giảm từ ${RISKY_CHANGE_PCT}% trở lên`);
+    }
+    if (diffResult.summary.removed / currentActiveItems.length >= RISKY_REMOVED_RATIO) {
+      list.push(
+        `${diffResult.summary.removed.toLocaleString('vi-VN')}/${currentActiveItems.length.toLocaleString('vi-VN')} dòng hiện hành sẽ bị gỡ`
+      );
+    }
+    return list;
+  }, [diffResult, currentActiveItems]);
 
   const handlePublish = async () => {
     if (!parsed || !diffResult) return;
@@ -340,7 +314,10 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
               type="file"
               accept=".xlsx,.xls"
               className="hidden"
-              onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                handleFilePicked(e.target.files?.[0] ?? null);
+                e.target.value = ''; // allow picking the same file again after fixing it in Excel
+              }}
             />
             <UploadCloud className="w-10 h-10 text-blue-600 mx-auto mb-2" />
             <div className="text-sm font-bold text-slate-800">
@@ -357,7 +334,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-600">
-                Chỉnh sửa trực tiếp số liệu (đã nạp sẵn bản hiện hành nếu có), sau đó bấm "Xem trước đối chiếu"
+                Sửa trực tiếp số liệu, gõ giá kiểu 28700 hoặc 28.700 đều được, sau đó bấm "Xem trước đối chiếu"
               </span>
               <button
                 type="button"
@@ -366,10 +343,12 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                     ...prev,
                     {
                       sub_group: prev[prev.length - 1]?.sub_group ?? '',
+                      section: prev[prev.length - 1]?.section ?? '',
                       item_code: String(prev.length + 1),
                       item_name: '',
                       spec: '',
                       unit: prev[prev.length - 1]?.unit ?? 'đ/kg',
+                      worker_price: '',
                       sell_price: '',
                       secondary_price: '',
                       secondary_label: prev[prev.length - 1]?.secondary_label ?? '',
@@ -382,14 +361,16 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                 + Thêm dòng mới
               </button>
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-80">
-              <table className="w-full text-xs">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[46vh]">
+              <table className="w-full text-xs min-w-[1080px]">
                 <thead className="bg-slate-50 text-slate-600 sticky top-0 border-b border-slate-200">
                   <tr>
                     <th className="p-2 text-left">Nhóm</th>
+                    <th className="p-2 text-left">Mục / Loại</th>
                     <th className="p-2 text-left">Tên mặt hàng (Việt - Trung)</th>
                     <th className="p-2 text-left">Quy cách</th>
                     <th className="p-2 text-left w-20">ĐVT</th>
+                    <th className="p-2 text-right w-24">Giá CN</th>
                     <th className="p-2 text-right w-28">Giá bán / Loại A</th>
                     <th className="p-2 text-right w-28">Giá phụ / Loại AB</th>
                     <th className="p-2 text-left w-24">Nhãn giá phụ</th>
@@ -406,6 +387,17 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                           onChange={(e) =>
                             setQuickRows((prev) =>
                               prev.map((r, i) => (i === idx ? { ...r, sub_group: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={row.section}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, section: e.target.value } : r))
                             )
                           }
                           className="w-full px-2 py-1 border border-slate-200 rounded"
@@ -446,7 +438,21 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                       </td>
                       <td className="p-1.5">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
+                          value={row.worker_price}
+                          onChange={(e) =>
+                            setQuickRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, worker_price: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-right font-mono"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          inputMode="decimal"
                           value={row.sell_price}
                           onChange={(e) =>
                             setQuickRows((prev) =>
@@ -458,7 +464,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                       </td>
                       <td className="p-1.5">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           value={row.secondary_price}
                           onChange={(e) =>
                             setQuickRows((prev) =>
@@ -593,7 +600,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
           )}
 
           {/* Diff Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div className="p-3 rounded-xl bg-blue-50 border border-blue-200/80">
               <div className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
                 <PlusCircle className="w-3.5 h-3.5" /> Mã mới
@@ -616,6 +623,18 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
               </div>
               <div className="text-xl font-extrabold text-emerald-900 mt-0.5">
                 {diffResult.summary.decreased.toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-violet-50 border border-violet-200/80">
+              <div className="text-[11px] text-violet-700 font-semibold flex items-center gap-1">
+                <Edit3 className="w-3.5 h-3.5" /> Đổi giá CN / phụ
+              </div>
+              <div className="text-xl font-extrabold text-violet-900 mt-0.5">
+                {(
+                  diffResult.summary.updated -
+                  diffResult.summary.increased -
+                  diffResult.summary.decreased
+                ).toLocaleString('vi-VN')}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80">
@@ -643,6 +662,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                     ['changed', 'Chỉ dòng thay đổi'],
                     ['increased', 'Tăng giá'],
                     ['decreased', 'Giảm giá'],
+                    ['other', 'Đổi giá CN / phụ'],
                     ['added', 'Mới thêm'],
                     ['removed', 'Bị gỡ'],
                     ['all', 'Tất cả'],
@@ -663,7 +683,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                 ))}
               </div>
               <span className="text-xs text-slate-500">
-                Hiển thị tối đa 100 / {filteredDiffRows.length.toLocaleString('vi-VN')} dòng đối chiếu
+                Hiển thị {Math.min(100, filteredDiffRows.length)} / {filteredDiffRows.length.toLocaleString('vi-VN')} dòng đối chiếu
               </span>
             </div>
 
@@ -692,6 +712,9 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                         {r.status === 'decreased' && (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Giảm</span>
                         )}
+                        {r.status === 'other' && (
+                          <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-semibold whitespace-nowrap">Giá CN / phụ</span>
+                        )}
                         {r.status === 'removed' && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Gỡ bỏ</span>
                         )}
@@ -700,7 +723,11 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                         )}
                       </td>
                       <td className="px-3 py-1.5 text-slate-500">{r.sub_group}</td>
-                      <td className="px-3 py-1.5 font-medium text-slate-800">{r.item_name}</td>
+                      <td className="px-3 py-1.5 font-medium text-slate-800">
+                        {r.item_name}
+                        {r.spec && <span className="ml-1.5 font-normal text-slate-500">{r.spec}</span>}
+                        {r.detail && <div className="font-normal text-violet-700">{r.detail}</div>}
+                      </td>
                       <td className="px-3 py-1.5 text-right font-mono text-slate-500">{formatMoney(r.old_price)}</td>
                       <td className="px-3 py-1.5 text-right font-mono font-bold text-slate-900">
                         {formatMoney(r.new_price)}
@@ -729,6 +756,21 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
             </div>
           </div>
 
+          {risks.length > 0 && (
+            <label className="flex items-start gap-3 rounded-xl bg-rose-50 border border-rose-300 p-3.5 text-sm text-rose-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmedRisk}
+                onChange={(e) => setConfirmedRisk(e.target.checked)}
+                className="mt-0.5 w-4 h-4 shrink-0"
+              />
+              <span>
+                <strong>Thay đổi lớn bất thường:</strong> {risks.join('; ')}. Có thể do chọn nhầm danh mục, nhầm file
+                hoặc gõ nhầm giá. Tick vào đây nếu bạn đã kiểm tra và số liệu đúng.
+              </span>
+            </label>
+          )}
+
           {/* Publish Action */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
             <div className="text-xs text-slate-500">
@@ -744,8 +786,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
             <button
               type="button"
               onClick={handlePublish}
-              disabled={publishing || parsed.items.length === 0}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white text-sm font-bold shadow-sm transition cursor-pointer"
+              disabled={publishing || parsed.items.length === 0 || (risks.length > 0 && !confirmedRisk)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition cursor-pointer"
             >
               <Rocket className="w-4 h-4" />
               Phát hành phiên bản mới ({parsed.items.length.toLocaleString('vi-VN')} dòng)

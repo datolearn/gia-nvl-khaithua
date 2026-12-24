@@ -1,5 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Loader2,
   Search,
   TrendingUp,
   TrendingDown,
@@ -25,7 +27,8 @@ import {
   Calculator,
 } from 'lucide-react';
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
-import { formatDateVN, formatMoney, removeVietnameseTones } from '@/lib/text';
+import { searchItems } from '@/lib/search';
+import { formatDateVN, formatMoney } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
 import { NvlPhuBoardView } from '@/components/NvlPhuBoardView';
@@ -51,8 +54,6 @@ const GROUP_THEME: Record<
     accentBorder: string;
     activeCard: string;
     activeMeta: string;
-    activeDot: string;
-    idleDot: string;
     hoverCard: string;
   }
 > = {
@@ -64,8 +65,6 @@ const GROUP_THEME: Record<
     accentBorder: 'border-l-blue-600',
     activeCard: 'bg-blue-600 text-white border-blue-700 shadow-sm',
     activeMeta: 'text-blue-100',
-    activeDot: 'bg-white',
-    idleDot: 'bg-blue-500',
     hoverCard: 'hover:bg-blue-50/90 hover:border-blue-200',
   },
   gia_cong: {
@@ -76,8 +75,6 @@ const GROUP_THEME: Record<
     accentBorder: 'border-l-emerald-600',
     activeCard: 'bg-emerald-600 text-white border-emerald-700 shadow-sm',
     activeMeta: 'text-emerald-100',
-    activeDot: 'bg-white',
-    idleDot: 'bg-emerald-500',
     hoverCard: 'hover:bg-emerald-50/90 hover:border-emerald-200',
   },
   nvl_phu: {
@@ -86,10 +83,8 @@ const GROUP_THEME: Record<
     headerBg: 'bg-amber-100/90 border-amber-200',
     headerText: 'text-amber-900',
     accentBorder: 'border-l-amber-500',
-    activeCard: 'bg-amber-500 text-white border-amber-600 shadow-sm',
-    activeMeta: 'text-amber-50',
-    activeDot: 'bg-white',
-    idleDot: 'bg-amber-500',
+    activeCard: 'bg-amber-700 text-white border-amber-800 shadow-sm',
+    activeMeta: 'text-amber-100',
     hoverCard: 'hover:bg-amber-50/90 hover:border-amber-200',
   },
   tham_khao: {
@@ -100,8 +95,6 @@ const GROUP_THEME: Record<
     accentBorder: 'border-l-violet-600',
     activeCard: 'bg-violet-600 text-white border-violet-700 shadow-sm',
     activeMeta: 'text-violet-100',
-    activeDot: 'bg-white',
-    idleDot: 'bg-violet-500',
     hoverCard: 'hover:bg-violet-50/90 hover:border-violet-200',
   },
 };
@@ -164,7 +157,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [selectedWidths, setSelectedWidths] = useState<string[]>([]);
   const [widthMenuOpen, setWidthMenuOpen] = useState(false);
   const [widthFilterText, setWidthFilterText] = useState('');
-  const [selectedVersionId, setSelectedVersionId] = useState<string>('');
+  const [pickedVersionId, setSelectedVersionId] = useState<string>('');
+  const [versionLoadFailed, setVersionLoadFailed] = useState(false);
   const [sortField, setSortField] = useState<SortField>('default');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [showNotes, setShowNotes] = useState(false);
@@ -183,6 +177,12 @@ export const LookupView: React.FC<LookupViewProps> = ({
     () => versions.filter((v) => v.category_code === selectedCategory?.code),
     [versions, selectedCategory]
   );
+
+  // Derived during render: right after switching category the picked id still belongs to
+  // the previous one, and must never be used to show that category's rows here
+  const selectedVersionId = categoryVersions.some((v) => v.id === pickedVersionId)
+    ? pickedVersionId
+    : selectedCategory?.active_version_id ?? categoryVersions[0]?.id ?? '';
 
   // Sync active version & reset filters when category changes
   useEffect(() => {
@@ -203,8 +203,15 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
   // Lazy load version data if user picked an older version not yet in memory
   useEffect(() => {
+    setVersionLoadFailed(false);
     if (selectedVersionId && !itemsByVersion[selectedVersionId]) {
-      onLoadVersionData(selectedVersionId);
+      let cancelled = false;
+      onLoadVersionData(selectedVersionId).catch(() => {
+        if (!cancelled) setVersionLoadFailed(true);
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [selectedVersionId, itemsByVersion, onLoadVersionData]);
 
@@ -336,30 +343,22 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return Array.from(set).sort((a, b) => a - b);
   }, [showManhLayout, sourceItems, selectedSubGroup, selectedGsm]);
 
+  const searchResult = useMemo(() => {
+    const scoped = searchAllCategories
+      ? sourceItems
+      : sourceItems.filter((item) => {
+          if (selectedSubGroup !== 'ALL' && item.sub_group !== selectedSubGroup) return false;
+          if (isManhCategory) {
+            if (selectedGsm !== 'ALL' && String(item.gsm) !== selectedGsm) return false;
+            return selectedWidths.length === 0 || selectedWidths.includes(String(item.width_cm));
+          }
+          return selectedSection === 'ALL' || item.section === selectedSection;
+        });
+    return searchItems(scoped, deferredQuery);
+  }, [sourceItems, deferredQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidths]);
+
   const filteredItems = useMemo(() => {
-    const tokens = removeVietnameseTones(deferredQuery)
-      .split(/\s+/)
-      .filter(Boolean);
-
-    const list = sourceItems.filter((item) => {
-      if (!searchAllCategories) {
-        if (selectedSubGroup !== 'ALL' && item.sub_group !== selectedSubGroup) return false;
-        if (isManhCategory) {
-          if (selectedGsm !== 'ALL' && String(item.gsm) !== selectedGsm) return false;
-          if (selectedWidths.length > 0 && !selectedWidths.includes(String(item.width_cm))) return false;
-        } else if (selectedSection !== 'ALL' && item.section !== selectedSection) {
-          return false;
-        }
-      }
-      if (tokens.length > 0) {
-        const hay = item.search_text || removeVietnameseTones(`${item.sub_group} ${item.section} ${item.item_name} ${item.spec}`);
-        for (const t of tokens) {
-          if (!hay.includes(t)) return false;
-        }
-      }
-      return true;
-    });
-
+    const list = searchResult.items;
     if (sortField === 'default') return list;
 
     return [...list].sort((a, b) => {
@@ -370,7 +369,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       if (bv === null) return -1;
       return sortDir === 'asc' ? Number(av) - Number(bv) : Number(bv) - Number(av);
     });
-  }, [sourceItems, deferredQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidths, sortField, sortDir]);
+  }, [searchResult, sortField, sortDir]);
 
   const priceStats = useMemo(() => {
     if (filteredItems.length < 2 || filteredItems.length > 1000) return null;
@@ -396,14 +395,29 @@ export const LookupView: React.FC<LookupViewProps> = ({
     [filteredItems]
   );
 
-  const exactManhHit =
-    showManhLayout &&
-    selectedSubGroup !== 'ALL' &&
-    selectedGsm !== 'ALL' &&
-    selectedWidths.length === 1 &&
-    filteredItems.length === 1
-      ? filteredItems[0]
-      : null;
+  const exactManhHit = !showManhLayout
+    ? null
+    : searchResult.exact ??
+      (selectedSubGroup !== 'ALL' && selectedGsm !== 'ALL' && selectedWidths.length === 1 && filteredItems.length === 1
+        ? filteredItems[0]
+        : null);
+
+  // Nothing here? Say whether the same words match elsewhere instead of a dead end
+  const otherCategoryHits = useMemo(() => {
+    if (searchAllCategories || !deferredQuery.trim() || filteredItems.length > 0) return 0;
+    return categories.reduce((sum, c) => {
+      if (c.code === selectedCategory?.code || !c.active_version_id) return sum;
+      return sum + searchItems(itemsByVersion[c.active_version_id] ?? [], deferredQuery).items.length;
+    }, 0);
+  }, [searchAllCategories, deferredQuery, filteredItems, categories, selectedCategory, itemsByVersion]);
+
+  const isOldVersion =
+    !searchAllCategories &&
+    currentVersion !== null &&
+    Boolean(selectedCategory?.active_version_id) &&
+    currentVersion.id !== selectedCategory?.active_version_id;
+  const versionLoading =
+    !searchAllCategories && Boolean(selectedVersionId) && !itemsByVersion[selectedVersionId];
 
   const groupedCategories = useMemo(() => {
     const groups: Record<string, PriceCategory[]> = {};
@@ -525,7 +539,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
               <PanelLeftClose className="w-4 h-4" />
             </button>
           </div>
-          <div className="p-2.5 space-y-4">
+          <div className="p-2.5 space-y-3">
             {(['manh', 'gia_cong', 'nvl_phu', 'tham_khao'] as const).map((gKey) => {
               const list = groupedCategories[gKey] ?? [];
               if (!list.length) return null;
@@ -538,7 +552,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                     {theme.icon}
                     <span>{theme.label}</span>
                   </div>
-                  <div className="space-y-1.5 pl-0.5">
+                  <div className="space-y-1">
                     {list.map((cat) => {
                       const isSelected = !searchAllCategories && selectedCategory?.code === cat.code;
                       const activeVer = versions.find((v) => v.id === cat.active_version_id);
@@ -549,43 +563,28 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             setSearchAllCategories(false);
                             onSelectCategory(cat.code);
                           }}
-                          title={cat.description}
-                          className={`w-full text-left px-3 py-2.5 rounded-xl border border-l-4 transition cursor-pointer ${
+                          title={[
+                            cat.description,
+                            activeVer
+                              ? `Hiệu lực ${formatDateVN(activeVer.effective_date)} · ${activeVer.item_count.toLocaleString('vi-VN')} dòng`
+                              : 'Chưa cập nhật',
+                          ]
+                            .filter(Boolean)
+                            .join('\n')}
+                          className={`w-full text-left px-3 py-2 rounded-lg border border-l-4 transition cursor-pointer flex items-center justify-between gap-2 ${
                             isSelected
                               ? theme.activeCard
                               : `bg-white text-slate-800 border-slate-200/90 ${theme.accentBorder} ${theme.hoverCard}`
                           }`}
                         >
-                          <div className="flex items-start gap-2.5">
-                            <span
-                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                                isSelected
-                                  ? theme.activeDot
-                                  : activeVer
-                                  ? theme.idleDot
-                                  : 'bg-slate-300'
-                              }`}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-[13.5px] font-bold leading-snug">{cat.name}</div>
-                              <div
-                                className={`flex items-center justify-between text-[11.5px] mt-1 ${
-                                  isSelected ? theme.activeMeta : 'text-slate-500'
-                                }`}
-                              >
-                                {activeVer ? (
-                                  <>
-                                    <span>{formatDateVN(activeVer.effective_date)}</span>
-                                    <span className="font-semibold">
-                                      {activeVer.item_count.toLocaleString('vi-VN')} dòng
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span className="italic">Chưa cập nhật</span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                          <span className="text-[13.5px] font-bold leading-snug min-w-0">{cat.name}</span>
+                          <span
+                            className={`text-[11.5px] shrink-0 tabular-nums ${
+                              isSelected ? theme.activeMeta : 'text-slate-500'
+                            }`}
+                          >
+                            {activeVer ? formatDateVN(activeVer.effective_date).slice(0, 5) : 'Chưa có'}
+                          </span>
                         </button>
                       );
                     })}
@@ -667,7 +666,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Gõ không dấu hoặc tiếng Trung để lọc tức thì (VD: xxa 70 50, may mieng, dap quai)..."
+                  placeholder="Gõ không dấu hoặc tiếng Trung để lọc tức thì (VD: xxa 70 50 = manh XXA, 70 g/m², khổ 50 cm)"
                   className="w-full pl-9 pr-20 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600 transition"
                 />
                 <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -700,7 +699,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
 
           {/* Quick Search Chips when query is empty */}
-          {!isCartonCategory && !searchQuery && !searchAllCategories && hints.length > 0 && sourceItems.length > 0 && (
+          {!isCartonCategory && !searchAllCategories && hints.length > 0 && sourceItems.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium mr-0.5">
                 <Sparkles className="w-3 h-3" /> Gợi ý:
@@ -904,7 +903,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                     {hasActiveFilters && (
                       <button
                         onClick={resetAllFilters}
-                        className="text-xs font-medium text-blue-700 hover:underline px-1 cursor-pointer"
+                        className="text-xs font-semibold text-blue-700 hover:underline px-1 cursor-pointer"
                       >
                         Đặt lại
                       </button>
@@ -1012,7 +1011,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                     {hasActiveFilters && (
                       <button
                         onClick={resetAllFilters}
-                        className="text-xs font-medium text-blue-700 hover:underline px-1 cursor-pointer"
+                        className="text-xs font-semibold text-blue-700 hover:underline px-1 cursor-pointer"
                       >
                         Đặt lại
                       </button>
@@ -1095,6 +1094,24 @@ export const LookupView: React.FC<LookupViewProps> = ({
             isCartonCategory || isShipmentCategory || isNvlPhuBoard ? 'overflow-y-auto' : 'overflow-hidden'
           }`}
         >
+
+        {isOldVersion && currentVersion && (
+          <div className="mx-4 mt-3 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[13px] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Bạn đang xem <strong>giá cũ</strong> ({currentVersion.version_label}, hiệu lực{' '}
+                {formatDateVN(currentVersion.effective_date)}). Không dùng để báo giá.
+              </span>
+            </span>
+            <button
+              onClick={() => setSelectedVersionId(selectedCategory?.active_version_id ?? '')}
+              className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer"
+            >
+              Về giá hiện hành
+            </button>
+          </div>
+        )}
 
         {/* Dedicated Matrix / Excel-style Boards for Quai, VKD/PE, and In Màng BOPP */}
         {isNvlPhuBoard && sourceItems.length > 0 && (
@@ -1212,11 +1229,34 @@ export const LookupView: React.FC<LookupViewProps> = ({
         {/* Main Pricing Table (hidden on Carton & NVL Phụ board views) */}
         {!isCartonCategory && !(isNvlPhuBoard && sourceItems.length > 0) && (
         <div
-          className={`p-4 pt-2.5 ${
-            isShipmentCategory ? 'shrink-0' : 'flex-1 overflow-auto'
+          className={`px-4 pb-4 mt-2.5 ${
+            isShipmentCategory ? 'shrink-0' : 'flex-1 min-h-0 overflow-auto'
           }`}
         >
-          {sourceItems.length === 0 ? (
+          {versionLoading ? (
+            <div className="h-48 flex flex-col items-center justify-center gap-2 bg-white rounded-2xl border border-slate-200 text-sm text-slate-600">
+              {versionLoadFailed ? (
+                <>
+                  <AlertTriangle className="w-7 h-7 text-amber-500" />
+                  <span>Không tải được bảng giá này. Kiểm tra kết nối mạng rồi thử lại.</span>
+                  <button
+                    onClick={() => {
+                      setVersionLoadFailed(false);
+                      onLoadVersionData(selectedVersionId).catch(() => setVersionLoadFailed(true));
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                  <span>Đang tải bảng giá...</span>
+                </>
+              )}
+            </div>
+          ) : sourceItems.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 p-6 text-center">
               <Layers className="w-10 h-10 text-slate-300 mb-2" />
               <div className="font-semibold text-slate-700">Chưa có bảng giá cho danh mục này</div>
@@ -1228,6 +1268,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
             <div className="h-48 flex flex-col items-center justify-center bg-white rounded-2xl border border-slate-200 text-slate-500">
               <Search className="w-8 h-8 text-slate-300 mb-2" />
               <div className="text-sm font-medium text-slate-700">Không tìm thấy kết quả phù hợp</div>
+              {otherCategoryHits > 0 && (
+                <button
+                  onClick={() => setSearchAllCategories(true)}
+                  className="mt-2 px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 cursor-pointer"
+                >
+                  Xem {otherCategoryHits.toLocaleString('vi-VN')} kết quả ở danh mục khác
+                </button>
+              )}
               <button
                 onClick={resetAllFilters}
                 className="mt-2 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 cursor-pointer"
@@ -1237,13 +1285,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
             </div>
           ) : (
             <div
-              className={`bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden ${
+              className={`bg-white rounded-xl border border-slate-200 shadow-2xs min-w-fit ${
                 showManhLayout ? 'max-w-[860px]' : 'w-full'
               }`}
             >
-              <div className="overflow-x-auto">
+              {/* No overflow wrapper here: it would stop the header from sticking while scrolling */}
+              <div>
                 <table className={`w-full table-auto border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
-                  <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 border-b-2 border-slate-300">
+                  <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 shadow-[0_1px_0_#cbd5e1]">
                     <tr className="divide-x divide-slate-200/70">
                       {searchAllCategories && (
                         <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
@@ -1337,7 +1386,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               </span>
                             </td>
                           )}
-                          <td className={`${rowPad} text-xs font-medium text-slate-700 whitespace-nowrap`}>
+                          <td className={`${rowPad} text-[13px] font-medium text-slate-700 whitespace-nowrap`}>
                             {showGiaCongLayout ? (
                               <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold whitespace-nowrap">
                                 {item.sub_group}

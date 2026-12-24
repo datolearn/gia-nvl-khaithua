@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { PriceItem, PriceNote } from '@/types';
+import { todayIso } from './text';
 
 /**
  * Unified 11-column Standard Excel Template shared 1:1 with `parseStandardTemplate`
@@ -108,6 +109,6 @@ export function downloadStandardExcelTemplate(
   XLSX.utils.book_append_sheet(wb, wsNotes, 'GhiChu');
 
   const safeName = categoryCode.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = todayIso();
   XLSX.writeFile(wb, `Mau_Chuan_${safeName}_${dateTag}.xlsx`);
 }

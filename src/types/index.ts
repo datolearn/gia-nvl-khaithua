@@ -123,7 +123,8 @@ export interface ParsedWorkbookResult {
 }
 
 export interface DiffItemPreview {
-  status: 'added' | 'increased' | 'decreased' | 'unchanged' | 'removed';
+  /** 'other' = giá bán giữ nguyên nhưng giá CN / tổ trưởng / giá phụ thay đổi */
+  status: 'added' | 'increased' | 'decreased' | 'other' | 'unchanged' | 'removed';
   item_key: string;
   sub_group: string;
   item_name: string;
@@ -132,6 +133,8 @@ export interface DiffItemPreview {
   new_price: number | null;
   change_pct: number | null;
   unit: string;
+  /** Thay đổi của các cột giá ngoài giá bán, VD: "Giá CN: 100 → 120" */
+  detail?: string;
 }
 
 export interface PriceHistoryPoint {

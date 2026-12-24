@@ -15,7 +15,7 @@
   - Xem trực tiếp bản scan **PDF có chữ ký duyệt**, **Ảnh** (`Gía in flexo.jpg`), **Word** (`ĐƠN GIÁ GIA CÔNG BAO TH.docx`), và **Excel quy định** ngay trong app (tự động ẩn các sheet nội bộ).
 - **Bảo mật & Offline thông minh**:
   - Phân quyền **Admin** & **Nhân viên** (tắt tự đăng ký). Khi Admin khóa tài khoản, hệ thống lập tức chặn phiên đăng nhập và xóa cache cục bộ ở lần mở app có mạng tiếp theo.
-  - Hỗ trợ xem offline tối đa 7 ngày gần nhất bằng bộ nhớ cache trên máy.
+  - Hỗ trợ xem offline tối đa 30 ngày gần nhất bằng bộ nhớ cache trên máy.
 - **Quản trị Admin (ẩn với nhân viên)**:
   - Upload thẳng file Excel gốc (tự động loại bỏ toàn bộ sheet ẩn chứa giá vốn nội bộ).
   - Màn hình **Preview Diff** báo số mã mới / tăng / giảm / bị gỡ và phát hiện lỗi công thức (`#VALUE!`) trước khi bấm **Phát hành**.

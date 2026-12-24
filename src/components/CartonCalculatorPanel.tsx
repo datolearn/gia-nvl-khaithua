@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatMoney } from '@/lib/text';
+import { parseAmount } from '@/lib/numberInput';
 
 export interface CartonPresetInput {
   widthM: number;
@@ -143,10 +144,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
     const rawL = parseInputNum(lengthStr);
     const rawH = parseInputNum(heightStr);
     const pcs = parseInputNum(pcsStr);
-    const pricePerM2 = parseInputNum(pricePerM2Str) ?? (layerType === '3' ? LAYER_PRICE_3 : defaultPricePerM2);
+    const pricePerM2 = (parseAmount(pricePerM2Str) || null) ?? (layerType === '3' ? LAYER_PRICE_3 : defaultPricePerM2);
     const vatPct = Number(vatPctStr.replace(',', '.')) || 0;
-    const tapeFee = Number(tapeFeeStr.replace(',', '.')) || 0;
-    const manualLabor = parseInputNum(manualLaborStr);
+    const tapeFee = parseAmount(tapeFeeStr) ?? 0;
+    const manualLabor = parseAmount(manualLaborStr) || null;
 
     if (rawW === null || rawL === null || rawH === null || pcs === null) {
       return null;
