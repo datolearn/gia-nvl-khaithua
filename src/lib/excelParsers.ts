@@ -1069,8 +1069,12 @@ function parseChiPhiXNK(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResu
 }
 
 /**
- * Parser 8: Standard NVL phụ trợ Excel Template (Quai, VKD & Bóng PE, Màng OPP)
- * Columns: Nhóm | Mã/STT | Tên mặt hàng (Việt-Trung) | Quy cách | Đơn vị | Giá bán (hoặc Loại A) | Giá phụ (VD: Loại AB / Giá CN) | Nhãn giá phụ | Ghi chú
+ * Parser 8: Standard NVL phụ trợ / Bao tấn / VM bao Excel Template
+ * Supports BOTH:
+ * - New 11-col standard format:
+ *   Nhóm | Mục / Loại | Mã / STT | Tên mặt hàng | Quy cách | Đơn vị | Giá CN / Cơ bản | Giá bán / Chính | Giá phụ | Nhãn giá phụ | Ghi chú
+ * - Legacy 9-col format:
+ *   Nhóm | Mã / STT | Tên mặt hàng | Quy cách | Đơn vị | Giá bán | Giá phụ | Nhãn giá phụ | Ghi chú
  */
 function parseStandardTemplate(
   wb: XLSX.WorkBook,
@@ -1090,33 +1094,64 @@ function parseStandardTemplate(
     const rows = sheetToMatrix(ws);
     if (rows.length < 2) continue;
 
-    // Check if this is a "Ghi chú" sheet
-    if (/ghi chú|quy định|notes/i.test(sheetName)) {
+    // Notes sheet
+    if (/ghi chú|ghichu|quy định|notes/i.test(sheetName)) {
       for (let r = 1; r < rows.length; r++) {
         const sub = cellSingleLine(rows[r]?.[0]) || 'Chung';
         const txt = cellSingleLine(rows[r]?.[1] ?? rows[r]?.[0]);
-        if (txt) notes.push({ sub_group: sub, note_text: txt, sort_order: notes.length + 1 });
+        if (txt && !/^điền quy định phụ phí/i.test(txt)) {
+          notes.push({ sub_group: sub, note_text: txt, sort_order: notes.length + 1 });
+        }
       }
       continue;
     }
 
     parsedSheets.push(sheetName);
+    const headerRow = (rows[0] ?? []).map((v) => cellSingleLine(v).toLowerCase());
+    const is11Col = headerRow.length >= 10 || headerRow.some((h) => h.includes('mục') || h.includes('giá cn'));
     const seenKeys = new Set<string>();
 
     for (let r = 1; r < rows.length; r++) {
       const row = rows[r] ?? [];
-      const subGroup = cellSingleLine(row[0]) || sheetName.trim();
-      const itemCode = cellSingleLine(row[1]);
-      const itemName = cellSingleLine(row[2]);
-      const spec = cellSingleLine(row[3]);
-      const unit = cellSingleLine(row[4]) || 'đ/kg';
-      const sellPrice = cellNum(row[5]);
-      const secondaryPrice = cellNum(row[6]);
-      const secondaryLabel = cellSingleLine(row[7]);
-      const note = cellSingleLine(row[8]);
+      let subGroup = '';
+      let section = '';
+      let itemCode = '';
+      let itemName = '';
+      let spec = '';
+      let unit = 'đ/kg';
+      let workerPrice: number | null = null;
+      let sellPrice: number | null = null;
+      let secondaryPrice: number | null = null;
+      let secondaryLabel = '';
+      let note = '';
+
+      if (is11Col) {
+        subGroup = cellSingleLine(row[0]) || sheetName.trim();
+        section = cellSingleLine(row[1]) || subGroup;
+        itemCode = cellSingleLine(row[2]);
+        itemName = cellSingleLine(row[3]);
+        spec = cellSingleLine(row[4]);
+        unit = cellSingleLine(row[5]) || 'đ/kg';
+        workerPrice = cellNum(row[6]);
+        sellPrice = cellNum(row[7]);
+        secondaryPrice = cellNum(row[8]);
+        secondaryLabel = cellSingleLine(row[9]);
+        note = cellSingleLine(row[10]);
+      } else {
+        subGroup = cellSingleLine(row[0]) || sheetName.trim();
+        section = subGroup;
+        itemCode = cellSingleLine(row[1]);
+        itemName = cellSingleLine(row[2]);
+        spec = cellSingleLine(row[3]);
+        unit = cellSingleLine(row[4]) || 'đ/kg';
+        sellPrice = cellNum(row[5]);
+        secondaryPrice = cellNum(row[6]);
+        secondaryLabel = cellSingleLine(row[7]);
+        note = cellSingleLine(row[8]);
+      }
 
       if (!itemName) continue;
-      if (sellPrice === null && secondaryPrice === null) {
+      if (sellPrice === null && secondaryPrice === null && workerPrice === null) {
         warnings.push({
           sheet: sheetName,
           row: r + 1,
@@ -1126,7 +1161,7 @@ function parseStandardTemplate(
         continue;
       }
 
-      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(itemName)}|${normalizeKeySegment(spec || 'STD')}`;
+      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(section)}|${normalizeKeySegment(itemName)}|${normalizeKeySegment(spec || 'STD')}`;
       let itemKey = baseKey;
       let dup = 2;
       while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
@@ -1137,7 +1172,7 @@ function parseStandardTemplate(
         category_code: categoryCode,
         item_key: itemKey,
         sub_group: subGroup,
-        section: subGroup,
+        section,
         item_code: itemCode,
         item_name: itemName,
         spec,
@@ -1145,16 +1180,16 @@ function parseStandardTemplate(
         width_cm: null,
         unit,
         currency: 'VND',
-        worker_price: null,
+        worker_price: workerPrice,
         leader_price: null,
-        sell_price: sellPrice,
+        sell_price: sellPrice ?? secondaryPrice ?? workerPrice,
         secondary_price: secondaryPrice,
         secondary_label: secondaryLabel,
         prev_sell_price: null,
         price_change_pct: null,
         sheet_effective_date: detectedDate ?? '',
         note,
-        search_text: buildSearchText(subGroup, itemCode, itemName, spec, unit, note),
+        search_text: buildSearchText(subGroup, section, itemCode, itemName, spec, unit, note),
         sort_order: sortOrder,
       });
     }

@@ -4,3 +4,5 @@ dist
 src-tauri/target
 *.log
 .DS_Store
+templates/
+scripts/seed-consolidated-prices.ts

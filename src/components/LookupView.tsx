@@ -231,10 +231,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
   const isManhCategory = selectedCategory?.group_type === 'manh';
   const isGiaCongCategory = selectedCategory?.group_type === 'gia_cong';
+  const isNvlPhuCategory = selectedCategory?.group_type === 'nvl_phu';
   const isCartonCategory = selectedCategory?.code === 'thung_carton' && !searchAllCategories;
   const isShipmentCategory = selectedCategory?.code === 'chi_phi_xnk' && !searchAllCategories;
   const showManhLayout = isManhCategory && !searchAllCategories;
-  const showGiaCongLayout = isGiaCongCategory && !searchAllCategories;
+  const showGiaCongLayout = (isGiaCongCategory || isNvlPhuCategory) && !searchAllCategories;
 
   const sourceItems = useMemo(() => {
     if (searchAllCategories) {
@@ -786,7 +787,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   {subGroups.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-semibold text-slate-500 mr-0.5">
-                        {selectedCategory?.code.startsWith('cat_') ? 'Phân nhóm:' : 'Phân loại túi:'}
+                        {isNvlPhuCategory
+                          ? 'Phân nhóm:'
+                          : selectedCategory?.code.startsWith('cat_') || selectedCategory?.code.startsWith('bao_tan_')
+                          ? 'Phân nhóm:'
+                          : 'Phân loại túi / bao:'}
                       </span>
                       <button
                         type="button"

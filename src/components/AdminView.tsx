@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UploadCloud, History, FileText, Users } from 'lucide-react';
-import type { PriceCategory, PriceDocument, PriceItem, PriceVersion } from '@/types';
+import type { PriceCategory, PriceDocument, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { UploadPublishTab } from './admin/UploadPublishTab';
 import { VersionsTab } from './admin/VersionsTab';
 import { DocumentsAdminTab } from './admin/DocumentsAdminTab';
@@ -10,6 +10,7 @@ interface AdminViewProps {
   categories: PriceCategory[];
   versions: PriceVersion[];
   itemsByVersion: Record<string, PriceItem[]>;
+  notesByVersion: Record<string, PriceNote[]>;
   documents: PriceDocument[];
   userId: string;
   onRefreshAll: (focusCategory?: string) => Promise<void>;
@@ -21,6 +22,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   categories,
   versions,
   itemsByVersion,
+  notesByVersion,
   documents,
   userId,
   onRefreshAll,
@@ -58,6 +60,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <UploadPublishTab
             categories={categories}
             itemsByVersion={itemsByVersion}
+            notesByVersion={notesByVersion}
             userId={userId}
             onPublished={async (cat) => {
               await onRefreshAll(cat);

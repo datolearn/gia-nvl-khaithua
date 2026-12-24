@@ -22,18 +22,17 @@ import type {
 } from '@/types';
 import { parseExcelBuffer } from '@/lib/excelParsers';
 import { computePriceDiff } from '@/lib/diffEngine';
-import { downloadStandardExcelTemplate } from '@/lib/excelTemplates';
+import { downloadStandardExcelTemplate, STANDARD_TEMPLATE_CATEGORIES } from '@/lib/excelTemplates';
 import { publishNewPriceVersion } from '@/lib/dataService';
 import { buildSearchText, formatMoney, normalizeKeySegment } from '@/lib/text';
 
 interface UploadPublishTabProps {
   categories: PriceCategory[];
   itemsByVersion: Record<string, PriceItem[]>;
+  notesByVersion: Record<string, PriceNote[]>;
   userId: string;
   onPublished: (categoryCode: string) => Promise<void>;
 }
-
-const NVL_PHU_CODES = new Set(['nvl_quai', 'nvl_vkd_pe', 'nvl_opp']);
 
 interface QuickRow {
   sub_group: string;
@@ -50,6 +49,7 @@ interface QuickRow {
 export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   categories,
   itemsByVersion,
+  notesByVersion,
   userId,
   onPublished,
 }) => {
@@ -77,6 +77,11 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     const activeVerId = selectedCategory?.active_version_id;
     return activeVerId ? itemsByVersion[activeVerId] ?? [] : [];
   }, [selectedCategory, itemsByVersion]);
+
+  const currentActiveNotes = useMemo(() => {
+    const activeVerId = selectedCategory?.active_version_id;
+    return activeVerId ? notesByVersion[activeVerId] ?? [] : [];
+  }, [selectedCategory, notesByVersion]);
 
   const handleCategoryChange = (code: string) => {
     setCategoryCode(code);
@@ -278,15 +283,24 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {NVL_PHU_CODES.has(categoryCode) && (
+            {STANDARD_TEMPLATE_CATEGORIES.has(categoryCode) && (
               <>
                 <button
                   type="button"
-                  onClick={() => downloadStandardExcelTemplate(categoryCode, selectedCategory?.name ?? categoryCode)}
+                  onClick={() =>
+                    downloadStandardExcelTemplate(
+                      categoryCode,
+                      selectedCategory?.name ?? categoryCode,
+                      currentActiveItems,
+                      currentActiveNotes
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Tải Excel mẫu chuẩn
+                  {currentActiveItems.length > 0
+                    ? 'Tải Excel mẫu chuẩn (kèm giá hiện hành)'
+                    : 'Tải Excel mẫu chuẩn'}
                 </button>
                 <button
                   type="button"
@@ -333,8 +347,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
               {selectedFile ? selectedFile.name : 'Chọn file Excel (.xlsx) bảng giá mới để kiểm tra & đối chiếu'}
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              {NVL_PHU_CODES.has(categoryCode)
-                ? 'Hỗ trợ file Excel mẫu chuẩn (bấm nút "Tải Excel mẫu chuẩn" ở trên nếu chưa có).'
+              {STANDARD_TEMPLATE_CATEGORIES.has(categoryCode)
+                ? 'Hỗ trợ file Excel mẫu chuẩn (bấm nút "Tải Excel mẫu chuẩn" để tải file có sẵn giá hiện hành, sửa xong upload lại).'
                 : 'Tải lên thẳng file Excel gốc của công ty — hệ thống tự động lọc bỏ các sheet ẩn nội bộ.'}
             </p>
           </label>
