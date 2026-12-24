@@ -122,7 +122,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
               <span>Hệ thống nội bộ bảo mật — Tài khoản do Quản trị viên cấp phát.</span>
             </div>
             <div className="text-center text-[11px] text-slate-400 pt-1">
-              Ý tưởng & Phát triển bởi <strong className="text-blue-800">DAN_XNK</strong> · Tạm biệt cảnh mở 15 file Excel 😉
+              Ý tưởng & Phát triển bởi <strong className="text-blue-800">Dan</strong> · Tạm biệt cảnh mở 15 file Excel 😉
             </div>
           </div>
         </form>

@@ -50,7 +50,7 @@ import {
   getWelcomeWish,
 } from '@/components/AuthorBrandingModals';
 
-const APP_VERSION = 'v1.0.11';
+const APP_VERSION = 'v1.0.12';
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 
@@ -628,7 +628,7 @@ export const App: React.FC = () => {
             title="Thông tin bản quyền & tác giả phần mềm"
           >
             <Award className="w-3 h-3" />
-            <span>Crafted by DAN_XNK</span>
+            <span>Crafted by Dan</span>
           </button>
           <button
             type="button"

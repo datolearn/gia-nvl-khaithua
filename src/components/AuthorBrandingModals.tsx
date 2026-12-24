@@ -2,35 +2,35 @@ import React, { useEffect, useState } from 'react';
 import { Award, Coffee, Heart, Sparkles, X, PartyPopper } from 'lucide-react';
 
 const MORNING_WISHES = [
-  '☀️ Chào buổi sáng! Chúc một ngày làm việc tràn đầy năng lượng, báo giá phát nào chốt đơn phát đó nhé!',
-  '☕ Sáng vui vẻ nhé! Tra giá 3 giây thay vì lục 15 file Excel — chúc cả phòng hôm nay toàn đơn lớn!',
-  '🌤️ Ngày mới hanh thông! Chúc bạn làm việc nhẹ nhàng, khách duyệt giá cái rụp!',
+  '☀️ Sáng vui vẻ nhé! Hôm nay không cần lục 15 file Excel nữa — báo giá 3 giây, chốt đơn mỏi tay, lương thưởng về ầm ầm!',
+  '☕ Chào buổi sáng! Chúc hôm nay gặp toàn khách dễ tính, hỏi giá là chốt, không mặc cả một xu nào!',
+  '🌤️ Ngày mới năng lượng nhé! Mở app của Dan lên là thấy nhẹ cả đầu — chúc cả phòng hôm nay nổ đơn tưng bừng!',
 ];
 
 const NOON_WISHES = [
-  '🍱 Chúc buổi trưa ngon miệng và nạp đầy năng lượng cho ca chiều bùng nổ nhé!',
-  '☀️ Giữa ngày vui vẻ! Chúc bạn báo giá mượt mà và luôn gặp khách dễ tính!',
+  '🍱 Trưa rồi! Ăn ngon nghỉ kỹ lấy sức chiều chốt thêm vài cont hàng nữa nhé!',
+  '🧋 Giữa ngày vui vẻ! Ai báo giá trúng đơn lớn nhớ tự giác đặt ly trà sữa cho Dan đó nha!',
 ];
 
 const AFTERNOON_WISHES = [
-  '🚀 Chào buổi chiều! Chúc báo giá chuẩn chỉnh, chốt đơn liên tục, hết giờ về đúng hẹn nhé!',
-  '✨ Chiều vui vẻ nhé! Tra giá nhanh gọn, công việc suôn sẻ, tối đi chơi thật đã!',
+  '🚀 Chào buổi chiều! Chúc báo giá mượt như nhung, khách gật đầu cái rụp, đúng giờ xách cặp đi về!',
+  '✨ Chiều vui vẻ nhé! Đừng để deadline dí — tra giá 3 giây xong việc sớm còn rủ nhau uống trà sữa!',
 ];
 
 const EVENING_WISHES = [
-  '🌙 Vẫn còn làm việc hả? Cố lên nhé, xong sớm còn về nghỉ ngơi — chúc mọi việc suôn sẻ!',
-  '🌟 Buổi tối an lành! Chúc bạn hoàn thành nhanh gọn và có thời gian thư giãn thật vui vẻ!',
+  '🌙 Giờ này vẫn mở app hả? Đỉnh quá! Xong nhanh còn về nghỉ ngơi kẻo người thương giận nhé!',
+  '🌟 Chăm chỉ số 1 phòng luôn! Chúc xử lý gọn lẹ trong 1 nốt nhạc rồi tắt máy thư giãn nhé!',
 ];
 
 const GOODBYE_WORK_WISHES = [
-  '👋 Tạm biệt nhé! Chúc bạn một ngày làm việc thật vui vẻ, thuận lợi và nhiều đơn hàng!',
-  '✨ Cảm ơn đã sử dụng Bảng Giá NVL Khải Thừa! Chúc mọi việc hanh thông, hẹn gặp lại!',
-  '☕ Hẹn gặp lại nhé! Chúc bạn luôn vui vẻ, khỏe mạnh và chốt đơn đều tay!',
+  '👋 Tạm biệt nhé! Chúc bạn làm việc vui vẻ, khách dễ thương như mới yêu, chốt đơn đều như vắt chanh!',
+  '☕ Tắt app nghỉ mắt chút đi! Chúc phần còn lại của ngày thật suôn sẻ — nhớ kèo cà phê với Dan nha!',
+  '✨ Xong việc rồi ha? Chúc cả ngày vui vẻ, không ai giục, không ai bắt sửa báo giá lại lần thứ 5!',
 ];
 
 const GOODBYE_EVENING_WISHES = [
-  '🎉 Hết giờ rồi! Tạm biệt và chúc bạn buổi tối thật vui vẻ, về nhà an toàn nhé!',
-  '🌆 Tạm biệt nhé! Nghỉ ngơi thật thoải mái, hẹn gặp lại vào ngày làm việc bùng nổ tiếp theo!',
+  '🎉 Hết giờ rồi, đóng máy đi về thôi! Chúc buổi tối ăn ngon ngủ kỹ, tạm quên hết bảng giá đi nhé!',
+  '🛵 Tạm biệt nhé! Về nhà an toàn, tối thật vui vẻ — mai mở app lên lại cùng Dan chốt đơn tiếp!',
 ];
 
 function pickRandom<T>(arr: T[]): T {
@@ -79,7 +79,7 @@ export const WelcomeToast: React.FC<WelcomeToastProps> = ({ message, userName, o
           <p className="text-[13.5px] font-medium leading-snug text-white mt-1">{message}</p>
           <div className="text-[11px] text-blue-200/80 mt-1.5 flex items-center gap-1">
             <Coffee className="w-3 h-3 text-amber-300" />
-            <span>Lời chúc từ tác giả <strong>DAN_XNK</strong></span>
+            <span>Lời chúc từ tác giả <strong>Dan</strong></span>
           </div>
         </div>
         <button
@@ -131,7 +131,7 @@ export const GoodbyeOverlay: React.FC<GoodbyeOverlayProps> = ({ message, onClose
           <p className="text-[15px] font-bold text-slate-800 leading-relaxed">{message}</p>
 
           <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900">
-            Ý tưởng & Phát triển bởi <strong>DAN_XNK</strong> · Nhớ mời tác giả ly cà phê khi chốt đơn lớn nhé ☕
+            Ý tưởng & Phát triển bởi <strong>Dan</strong> · Nhớ mời tác giả ly cà phê khi chốt đơn lớn nhé ☕
           </div>
 
           <div className="space-y-2 pt-1">
@@ -210,14 +210,14 @@ export const AboutAuthorModal: React.FC<AboutAuthorModalProps> = ({
         <div className="p-5 space-y-3.5 text-sm text-slate-700">
           {easterEgg && (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold leading-relaxed">
-              🎊 Chúc mừng bạn đã bấm trúng bí mật ẩn! Phần mềm này do <strong>DAN_XNK</strong> tự lên ý tưởng và xây dựng cho cả phòng đỡ phải mở 15 file Excel mỗi ngày — nhớ mời tác giả ly cà phê nhé! ☕
+              🎊 Chúc mừng bạn đã bấm trúng bí mật ẩn! Phần mềm này do <strong>Dan</strong> tự lên ý tưởng và xây dựng cho cả phòng đỡ phải mở 15 file Excel mỗi ngày — nhớ mời tác giả ly cà phê nhé! ☕
             </div>
           )}
 
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 divide-y divide-slate-200/70 text-xs">
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-slate-500 font-medium">Ý tưởng & Phát triển</span>
-              <span className="font-bold text-[#1F3864] text-sm">DAN_XNK</span>
+              <span className="font-bold text-[#1F3864] text-sm">Dan</span>
             </div>
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <span className="text-slate-500 font-medium">Đơn vị sử dụng</span>
