@@ -1238,81 +1238,85 @@ export const LookupView: React.FC<LookupViewProps> = ({
           ) : (
             <div
               className={`bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden ${
-                showManhLayout ? 'max-w-[820px]' : ''
+                showManhLayout ? 'max-w-[860px]' : 'w-full'
               }`}
             >
               <div className="overflow-x-auto">
-                <table className={`w-full border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
+                <table className={`w-full table-auto border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
                   <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 border-b-2 border-slate-300">
-                    <tr className={showManhLayout ? 'divide-x divide-slate-200/80' : ''}>
+                    <tr className="divide-x divide-slate-200/70">
                       {searchAllCategories && (
-                        <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
+                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
                       )}
                       <th
-                        className={`px-3 py-2.5 text-left font-bold ${
-                          showManhLayout ? 'w-[220px]' : 'w-[124px]'
+                        className={`px-3 py-2.5 text-left font-bold whitespace-nowrap ${
+                          showManhLayout ? 'w-full min-w-[190px]' : ''
                         }`}
                       >
                         {showGiaCongLayout ? 'Phân loại' : 'Nhóm / Loại'}
                       </th>
                       {showGiaCongLayout && (
-                        <th className="px-2.5 py-2.5 text-left font-bold w-[116px]">Mục GC</th>
+                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Mục gia công</th>
                       )}
                       {showManhLayout ? (
                         <>
                           <th
                             onClick={() => toggleSort('gsm')}
-                            className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap w-[135px] cursor-pointer hover:text-blue-700 select-none"
+                            className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[130px] cursor-pointer hover:text-blue-700 select-none"
                           >
                             Định lượng (g/m²){renderSortIcon('gsm')}
                           </th>
                           <th
                             onClick={() => toggleSort('width_cm')}
-                            className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap w-[125px] cursor-pointer hover:text-blue-700 select-none"
+                            className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[120px] cursor-pointer hover:text-blue-700 select-none"
                           >
                             Khổ rộng (cm){renderSortIcon('width_cm')}
                           </th>
                         </>
                       ) : (
                         <>
-                          <th className="px-3 py-2.5 text-left font-bold min-w-[260px] w-[42%]">
+                          <th className="px-3.5 py-2.5 text-left font-bold whitespace-nowrap w-full min-w-[320px]">
                             Tên hạng mục / Công đoạn
                           </th>
                           {!showGiaCongLayout && (
-                            <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap">Quy cách</th>
+                            <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[120px]">
+                              Quy cách
+                            </th>
                           )}
                         </>
                       )}
                       {hasLeaderCol && (
-                        <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap">ĐG Tổ trưởng</th>
+                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">
+                          ĐG Tổ trưởng
+                        </th>
                       )}
                       {hasWorkerCol && (
                         <th
                           onClick={() => toggleSort('worker_price')}
-                          className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                          className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[100px] cursor-pointer hover:text-blue-700 select-none"
                         >
                           Đơn giá CN{renderSortIcon('worker_price')}
                         </th>
                       )}
                       <th
                         onClick={() => toggleSort('sell_price')}
-                        className="px-3 py-2.5 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                        className="px-3.5 py-2.5 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap min-w-[108px] cursor-pointer hover:text-blue-700 select-none"
                       >
                         Giá bán{renderSortIcon('sell_price')}
                       </th>
                       {hasSecondaryCol && (
-                        <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap">Giá cũ</th>
+                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">Giá cũ</th>
                       )}
-                      <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap w-[62px]">ĐVT</th>
+                      <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[68px]">ĐVT</th>
                       {hasChangeCol && (
                         <th
                           onClick={() => toggleSort('price_change_pct')}
-                          className="px-2 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                          className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap min-w-[86px] cursor-pointer hover:text-blue-700 select-none"
                         >
                           Biến động{renderSortIcon('price_change_pct')}
                         </th>
                       )}
-                      <th className="px-2 py-2.5 text-center font-bold w-[68px] whitespace-nowrap">Tác vụ</th>
+                      <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap min-w-[76px]">Tác vụ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1324,35 +1328,33 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           key={item.id ?? `${rowKey}_${idx}`}
                           onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : onOpenHistory(item))}
                           title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
-                          className={`even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group ${
-                            showManhLayout ? 'divide-x divide-slate-100' : ''
-                          }`}
+                          className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group divide-x divide-slate-100"
                         >
                           {searchAllCategories && (
-                            <td className={`${numPad} text-[11.5px] whitespace-nowrap`}>
+                            <td className={`${rowPad} text-[11.5px] whitespace-nowrap`}>
                               <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
                                 {categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code}
                               </span>
                             </td>
                           )}
-                          <td className={`${numPad} text-xs font-medium text-slate-700 max-w-[132px]`}>
+                          <td className={`${rowPad} text-xs font-medium text-slate-700 whitespace-nowrap`}>
                             {showGiaCongLayout ? (
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold leading-tight break-words">
+                              <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold whitespace-nowrap">
                                 {item.sub_group}
                               </span>
                             ) : (
                               <>
-                                <div className="font-medium leading-snug">{item.sub_group}</div>
+                                <div className="font-semibold text-slate-800 whitespace-nowrap">{item.sub_group}</div>
                                 {item.section && item.section !== item.sub_group && !showManhLayout && (
-                                  <div className="text-[11px] text-slate-400 truncate max-w-[160px]">{item.section}</div>
+                                  <div className="text-[11px] text-slate-400 whitespace-nowrap">{item.section}</div>
                                 )}
                               </>
                             )}
                           </td>
                           {showGiaCongLayout && (
-                            <td className={`${numPad} text-xs max-w-[124px]`}>
+                            <td className={`${rowPad} text-xs whitespace-nowrap`}>
                               {item.section && item.section !== item.sub_group ? (
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium leading-tight break-words">
+                                <span className="inline-block px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold whitespace-nowrap">
                                   {item.section}
                                 </span>
                               ) : (
@@ -1362,16 +1364,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           )}
                           {showManhLayout ? (
                             <>
-                              <td className={`${numPad} text-center font-mono font-bold text-slate-800`}>
+                              <td className={`${rowPad} text-center font-mono font-bold text-slate-800 whitespace-nowrap`}>
                                 {item.gsm}
                               </td>
-                              <td className={`${numPad} text-center font-mono font-bold text-slate-800`}>
+                              <td className={`${rowPad} text-center font-mono font-bold text-slate-800 whitespace-nowrap`}>
                                 {item.width_cm}
                               </td>
                             </>
                           ) : (
                             <>
-                              <td className={`${rowPad} text-slate-900 min-w-[260px]`}>
+                              <td className={`${rowPad} text-slate-900 min-w-[320px]`}>
                                 <div className="font-semibold leading-snug break-words">{item.item_name}</div>
                                 {showGiaCongLayout && item.spec && (
                                   <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">
@@ -1383,27 +1385,27 @@ export const LookupView: React.FC<LookupViewProps> = ({
                                 )}
                               </td>
                               {!showGiaCongLayout && (
-                                <td className={`${numPad} text-xs text-slate-600`}>
+                                <td className={`${rowPad} text-xs text-slate-600 whitespace-nowrap`}>
                                   {item.spec || '—'}
                                 </td>
                               )}
                             </>
                           )}
                           {hasLeaderCol && (
-                            <td className={`${numPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
                               {formatMoney(item.leader_price, item.currency)}
                             </td>
                           )}
                           {hasWorkerCol && (
-                            <td className={`${numPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
                               {formatMoney(item.worker_price, item.currency)}
                             </td>
                           )}
-                          <td className={`${numPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
+                          <td className={`${rowPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
                             {formatMoney(item.sell_price, item.currency)}
                           </td>
                           {hasSecondaryCol && (
-                            <td className={`${numPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
                               {item.secondary_price !== null ? (
                                 <div>
                                   <div className="font-semibold text-slate-700">
@@ -1418,7 +1420,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               )}
                             </td>
                           )}
-                          <td className={`${numPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
+                          <td className={`${rowPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
                             {item.unit}
                           </td>
                           {hasChangeCol && (
