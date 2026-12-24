@@ -116,9 +116,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
             {loading ? 'Đang đăng nhập...' : 'Đăng nhập hệ thống'}
           </button>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Hệ thống nội bộ bảo mật — Tài khoản do Quản trị viên cấp phát.</span>
+          <div className="pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-500">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Hệ thống nội bộ bảo mật — Tài khoản do Quản trị viên cấp phát.</span>
+            </div>
+            <div className="text-center text-[11px] text-slate-400 pt-1">
+              Ý tưởng & Phát triển bởi <strong className="text-blue-800">DAN_XNK</strong> · Tạm biệt cảnh mở 15 file Excel 😉
+            </div>
           </div>
         </form>
       </div>

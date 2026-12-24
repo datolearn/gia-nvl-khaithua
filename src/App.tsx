@@ -11,6 +11,7 @@ import {
   Shield,
   CheckCircle2,
   HardDrive,
+  Award,
 } from 'lucide-react';
 import type {
   PriceCategory,
@@ -41,6 +42,15 @@ import { LookupView } from '@/components/LookupView';
 import { DocumentVaultView } from '@/components/DocumentVaultView';
 import { AdminView } from '@/components/AdminView';
 import { PriceHistoryModal } from '@/components/PriceHistoryModal';
+import {
+  AboutAuthorModal,
+  GoodbyeOverlay,
+  WelcomeToast,
+  getGoodbyeWish,
+  getWelcomeWish,
+} from '@/components/AuthorBrandingModals';
+
+const APP_VERSION = 'v1.0.11';
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 
@@ -62,6 +72,16 @@ export const App: React.FC = () => {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<PriceItem | null>(null);
+  const [welcomeWish, setWelcomeWish] = useState<string | null>(() => getWelcomeWish());
+  const [goodbyeWish, setGoodbyeWish] = useState<string | null>(null);
+  const [aboutModal, setAboutModal] = useState<{ open: boolean; easterEgg: boolean }>({
+    open: false,
+    easterEgg: false,
+  });
+
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const versionClicksRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
 
   // Refs avoid re-creating sync callbacks or re-running bootstrap on category switches!
   const selectedCategoryRef = useRef(selectedCategoryCode);
@@ -293,6 +313,65 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handler);
   }, [profile]);
 
+  // Show a warm goodbye wish briefly when closing the Windows desktop app
+  const forceCloseWindow = useCallback(async () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    try {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().destroy();
+    } catch {
+      window.close();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    let unlisten: (() => void) | undefined;
+    let active = true;
+
+    (async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        const appWin = getCurrentWindow();
+        const fn = await appWin.onCloseRequested(async (event) => {
+          if (closingRef.current) return;
+          event.preventDefault();
+          closingRef.current = true;
+          setGoodbyeWish(getGoodbyeWish());
+          closeTimerRef.current = window.setTimeout(() => {
+            forceCloseWindow();
+          }, 1600);
+        });
+        if (active) unlisten = fn;
+        else fn();
+      } catch (err) {
+        console.warn('Close wish listener skipped:', err);
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, [forceCloseWindow]);
+
+  const handleVersionClick = () => {
+    const now = Date.now();
+    if (now - versionClicksRef.current.lastTs > 2200) {
+      versionClicksRef.current = { count: 1, lastTs: now };
+    } else {
+      versionClicksRef.current = { count: versionClicksRef.current.count + 1, lastTs: now };
+    }
+    if (versionClicksRef.current.count >= 5) {
+      versionClicksRef.current = { count: 0, lastTs: 0 };
+      setAboutModal({ open: true, easterEgg: true });
+    }
+  };
+
   const handleLoadVersionData = useCallback(async (versionId: string) => {
     try {
       const [items, notes] = await Promise.all([
@@ -330,7 +409,12 @@ export const App: React.FC = () => {
   }
 
   if (!profile) {
-    return <LoginScreen externalError={authError} onSuccess={bootstrapSession} />;
+    return (
+      <>
+        <LoginScreen externalError={authError} onSuccess={bootstrapSession} />
+        {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
+      </>
+    );
   }
 
   const totalCachedRows = Object.values(itemsByVersion).reduce((sum, arr) => sum + arr.length, 0);
@@ -338,6 +422,18 @@ export const App: React.FC = () => {
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
       <UpdateBanner />
+
+      {/* Startup Welcome Wish Toast */}
+      {welcomeWish && (
+        <WelcomeToast
+          message={welcomeWish}
+          userName={profile.full_name || profile.username || undefined}
+          onClose={() => setWelcomeWish(null)}
+        />
+      )}
+
+      {/* Closing Goodbye Wish Overlay */}
+      {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
 
       {/* Sync Toast Notification */}
       {syncToast && (
@@ -486,6 +582,15 @@ export const App: React.FC = () => {
       {/* Per-item Price History Chart Modal */}
       <PriceHistoryModal item={historyItem} onClose={() => setHistoryItem(null)} />
 
+      {/* Author & Copyright Modal (incl. 5-click Easter Egg) */}
+      {aboutModal.open && (
+        <AboutAuthorModal
+          version={APP_VERSION}
+          easterEgg={aboutModal.easterEgg}
+          onClose={() => setAboutModal({ open: false, easterEgg: false })}
+        />
+      )}
+
       {/* Desktop Status Footer Bar */}
       <footer className="h-7 bg-slate-900/95 text-slate-400 border-t border-slate-800 px-4 flex items-center justify-between text-[11px] shrink-0 select-none">
         <div className="flex items-center gap-3">
@@ -516,7 +621,23 @@ export const App: React.FC = () => {
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
           </span>
-          <span className="text-slate-400 font-bold">v1.0.10</span>
+          <button
+            type="button"
+            onClick={() => setAboutModal({ open: true, easterEgg: false })}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-blue-900/70 text-amber-300 hover:text-amber-200 font-semibold transition cursor-pointer"
+            title="Thông tin bản quyền & tác giả phần mềm"
+          >
+            <Award className="w-3 h-3" />
+            <span>Crafted by DAN_XNK</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleVersionClick}
+            className="text-slate-400 hover:text-slate-200 font-bold cursor-pointer"
+            title="Phiên bản hiện tại"
+          >
+            {APP_VERSION}
+          </button>
         </div>
       </footer>
     </div>
