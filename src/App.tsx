@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Search,
   FolderOpen,
@@ -9,6 +9,8 @@ import {
   WifiOff,
   Loader2,
   Shield,
+  CheckCircle2,
+  HardDrive,
 } from 'lucide-react';
 import type {
   PriceCategory,
@@ -29,6 +31,7 @@ import {
 } from '@/lib/dataService';
 import {
   clearOfflineSnapshot,
+  getVersionSignature,
   loadOfflineSnapshot,
   saveOfflineSnapshot,
 } from '@/lib/offlineCache';
@@ -57,125 +60,226 @@ export const App: React.FC = () => {
   const [syncing, setSyncing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<PriceItem | null>(null);
 
-  const syncAllOnline = useCallback(async (userId: string, focusCategory?: string) => {
-    setSyncing(true);
-    try {
-      // 1. Always verify account active status first (instant lockout protection)
-      const prof = await fetchMyProfile(userId);
-      if (!prof || !prof.is_active) {
-        await clearOfflineSnapshot();
-        await supabase.auth.signOut();
-        setProfile(null);
-        setAuthError('Tài khoản của bạn đã bị khóa bởi Quản trị viên. Dữ liệu cục bộ đã được xóa.');
+  // Refs avoid re-creating sync callbacks or re-running bootstrap on category switches!
+  const selectedCategoryRef = useRef(selectedCategoryCode);
+  selectedCategoryRef.current = selectedCategoryCode;
+  const itemsByVersionRef = useRef(itemsByVersion);
+  itemsByVersionRef.current = itemsByVersion;
+  const notesByVersionRef = useRef(notesByVersion);
+  notesByVersionRef.current = notesByVersion;
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+
+  const showToast = useCallback((msg: string) => {
+    setSyncToast(msg);
+    setTimeout(() => setSyncToast((prev) => (prev === msg ? null : prev)), 4000);
+  }, []);
+
+  const applySnapshot = useCallback((snap: {
+    profile: Profile;
+    categories: PriceCategory[];
+    versions: PriceVersion[];
+    itemsByVersion: Record<string, PriceItem[]>;
+    notesByVersion: Record<string, PriceNote[]>;
+    documents: PriceDocument[];
+    lastSyncedAt: string;
+  }) => {
+    setProfile(snap.profile);
+    setCategories(snap.categories);
+    setVersions(snap.versions);
+    setItemsByVersion(snap.itemsByVersion);
+    setNotesByVersion(snap.notesByVersion);
+    setDocuments(snap.documents);
+    setLastSyncedAt(snap.lastSyncedAt);
+    if (
+      snap.categories.length > 0 &&
+      !snap.categories.some((c) => c.code === selectedCategoryRef.current)
+    ) {
+      setSelectedCategoryCode(snap.categories[0].code);
+    }
+  }, []);
+
+  const syncAllOnline = useCallback(
+    async (userId: string, focusCategory?: string, silent = false) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsOffline(true);
         return;
       }
-      setProfile(prof);
-      setAuthError(null);
-      setIsOffline(false);
 
-      // 2. Fetch catalog metadata
-      const [cats, vers, docs] = await Promise.all([
-        fetchCategories(),
-        fetchVersions(),
-        fetchDocuments(),
-      ]);
+      setSyncing(true);
+      try {
+        // 1. Always verify account active status first (instant lockout protection)
+        const prof = await fetchMyProfile(userId);
+        if (!prof || !prof.is_active) {
+          await clearOfflineSnapshot();
+          await supabase.auth.signOut();
+          setProfile(null);
+          setCategories([]);
+          setVersions([]);
+          setItemsByVersion({});
+          setNotesByVersion({});
+          setDocuments([]);
+          setAuthError('Tài khoản của bạn đã bị khóa bởi Quản trị viên. Dữ liệu cục bộ đã được xóa.');
+          return;
+        }
+        setProfile(prof);
+        setAuthError(null);
 
-      // 3. Fetch active version items & notes for all categories that have published data
-      const activeVersionIds = Array.from(
-        new Set(cats.map((c) => c.active_version_id).filter((id): id is string => Boolean(id)))
-      );
+        // 2. Fetch catalog metadata
+        const prevSig = getVersionSignature(categoriesRef.current);
+        const [cats, vers, docs] = await Promise.all([
+          fetchCategories(),
+          fetchVersions(),
+          fetchDocuments(),
+        ]);
+        const nextSig = getVersionSignature(cats);
 
-      const itemsMap: Record<string, PriceItem[]> = {};
-      const notesMap: Record<string, PriceNote[]> = {};
+        // 3. Delta sync: reuse already-cached active versions, only download changed/new versions!
+        const activeVersionIds = Array.from(
+          new Set(cats.map((c) => c.active_version_id).filter((id): id is string => Boolean(id)))
+        );
 
-      await Promise.all(
-        activeVersionIds.map(async (vid) => {
-          const [items, notes] = await Promise.all([
-            fetchItemsByVersion(vid),
-            fetchNotesByVersion(vid),
-          ]);
-          itemsMap[vid] = items;
-          notesMap[vid] = notes;
-        })
-      );
+        const nextItemsMap: Record<string, PriceItem[]> = {};
+        const nextNotesMap: Record<string, PriceNote[]> = {};
+        let downloadedCount = 0;
 
-      const nowIso = new Date().toISOString();
-      setCategories(cats);
-      setVersions(vers);
-      setItemsByVersion((prev) => ({ ...prev, ...itemsMap }));
-      setNotesByVersion((prev) => ({ ...prev, ...notesMap }));
-      setDocuments(docs);
-      setLastSyncedAt(nowIso);
+        await Promise.all(
+          activeVersionIds.map(async (vid) => {
+            const cachedItems = itemsByVersionRef.current[vid];
+            const cachedNotes = notesByVersionRef.current[vid];
+            if (silent && cachedItems && cachedItems.length > 0 && cachedNotes) {
+              nextItemsMap[vid] = cachedItems;
+              nextNotesMap[vid] = cachedNotes;
+              return;
+            }
+            const [items, notes] = await Promise.all([
+              fetchItemsByVersion(vid),
+              fetchNotesByVersion(vid),
+            ]);
+            nextItemsMap[vid] = items;
+            nextNotesMap[vid] = notes;
+            downloadedCount += 1;
+          })
+        );
 
-      if (focusCategory) {
-        setSelectedCategoryCode(focusCategory);
-      } else if (cats.length > 0 && !cats.some((c) => c.code === selectedCategoryCode)) {
-        setSelectedCategoryCode(cats[0].code);
+        const nowIso = new Date().toISOString();
+        setCategories(cats);
+        setVersions(vers);
+        setItemsByVersion((prev) => ({ ...prev, ...nextItemsMap }));
+        setNotesByVersion((prev) => ({ ...prev, ...nextNotesMap }));
+        setDocuments(docs);
+        setLastSyncedAt(nowIso);
+        setIsOffline(false);
+
+        if (focusCategory) {
+          setSelectedCategoryCode(focusCategory);
+        } else if (cats.length > 0 && !cats.some((c) => c.code === selectedCategoryRef.current)) {
+          setSelectedCategoryCode(cats[0].code);
+        }
+
+        // 4. Persist FULL active snapshot into IndexedDB for instant offline viewing
+        await saveOfflineSnapshot({
+          userId,
+          profile: prof,
+          lastSyncedAt: nowIso,
+          categories: cats,
+          versions: vers,
+          itemsByVersion: nextItemsMap,
+          notesByVersion: nextNotesMap,
+          documents: docs,
+        });
+
+        if (downloadedCount > 0 && prevSig && prevSig !== nextSig) {
+          showToast('Đã tự động cập nhật bảng giá mới nhất và lưu sẵn để xem offline!');
+        } else if (!silent) {
+          showToast('Đã đồng bộ & lưu offline thành công.');
+        }
+      } catch (err) {
+        // Network unreachable / timeout -> stay or fall back cleanly to offline cache
+        const cached = await loadOfflineSnapshot(userId);
+        if (cached && cached.profile.is_active) {
+          applySnapshot(cached);
+          setIsOffline(true);
+        } else {
+          console.error('Sync failed:', err);
+        }
+      } finally {
+        setSyncing(false);
       }
+    },
+    [applySnapshot, showToast]
+  );
 
-      // 4. Persist encrypted-by-OS-user IndexedDB offline snapshot
-      await saveOfflineSnapshot({
-        userId,
-        profile: prof,
-        lastSyncedAt: nowIso,
-        categories: cats,
-        versions: vers,
-        itemsByVersion: itemsMap,
-        notesByVersion: notesMap,
-        documents: docs,
-      });
-    } catch (err) {
-      // Offline fallback if network is unreachable
-      const cached = await loadOfflineSnapshot(userId);
-      if (cached && cached.profile.is_active) {
-        setProfile(cached.profile);
-        setCategories(cached.categories);
-        setVersions(cached.versions);
-        setItemsByVersion(cached.itemsByVersion);
-        setNotesByVersion(cached.notesByVersion);
-        setDocuments(cached.documents);
-        setLastSyncedAt(cached.lastSyncedAt);
-        setIsOffline(true);
-      } else {
-        console.error('Sync failed:', err);
-      }
-    } finally {
-      setSyncing(false);
-    }
-  }, [selectedCategoryCode]);
-
+  // Instant-Start Stale-While-Revalidate bootstrap
   const bootstrapSession = useCallback(async () => {
     setBooting(true);
     try {
-      const { data } = await supabase.auth.getSession();
-      const userId = data.session?.user?.id;
-      if (userId) {
-        await syncAllOnline(userId);
+      // 1. Load offline snapshot FIRST (0ms feel — works completely offline even if JWT expired!)
+      const cached = await loadOfflineSnapshot();
+      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      const sessionUserId = data.session?.user?.id;
+
+      if (cached && (!sessionUserId || cached.userId === sessionUserId)) {
+        applySnapshot(cached);
+        setBooting(false); // Unblock UI immediately!
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setIsOffline(true);
+          return;
+        }
+        if (sessionUserId) {
+          // Silently check for new price versions in the background
+          syncAllOnline(sessionUserId, undefined, true);
+        } else {
+          setIsOffline(true);
+        }
+        return;
+      }
+
+      if (sessionUserId) {
+        await syncAllOnline(sessionUserId, undefined, false);
       } else {
         setProfile(null);
       }
     } catch {
       const cached = await loadOfflineSnapshot();
       if (cached) {
-        setProfile(cached.profile);
-        setCategories(cached.categories);
-        setVersions(cached.versions);
-        setItemsByVersion(cached.itemsByVersion);
-        setNotesByVersion(cached.notesByVersion);
-        setDocuments(cached.documents);
-        setLastSyncedAt(cached.lastSyncedAt);
+        applySnapshot(cached);
         setIsOffline(true);
       }
     } finally {
       setBooting(false);
     }
-  }, [syncAllOnline]);
+  }, [applySnapshot, syncAllOnline]);
 
+  // Run once on startup
   useEffect(() => {
     bootstrapSession();
-  }, [bootstrapSession]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-sync when internet reconnects & switch indicator immediately when going offline
+  useEffect(() => {
+    const handleOnline = async () => {
+      const uid = profileRef.current?.id;
+      if (!uid) return;
+      await syncAllOnline(uid, undefined, true);
+    };
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncAllOnline]);
 
   // Ergonomic desktop shortcuts: Alt+1/2/3 to switch main tabs
   useEffect(() => {
@@ -211,6 +315,8 @@ export const App: React.FC = () => {
     setItemsByVersion({});
     setNotesByVersion({});
     setDocuments([]);
+    setLastSyncedAt(null);
+    setIsOffline(false);
     setActiveTab('lookup');
   };
 
@@ -227,9 +333,19 @@ export const App: React.FC = () => {
     return <LoginScreen externalError={authError} onSuccess={bootstrapSession} />;
   }
 
+  const totalCachedRows = Object.values(itemsByVersion).reduce((sum, arr) => sum + arr.length, 0);
+
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
       <UpdateBanner />
+
+      {/* Sync Toast Notification */}
+      {syncToast && (
+        <div className="fixed bottom-10 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{syncToast}</span>
+        </div>
+      )}
 
       {/* Top Desktop App Header */}
       <header className="h-14 bg-slate-900 text-white px-4 flex items-center justify-between gap-4 shrink-0 shadow-sm">
@@ -291,11 +407,11 @@ export const App: React.FC = () => {
         {/* Right Controls: Sync status + User */}
         <div className="flex items-center gap-3 shrink-0">
           <button
-            onClick={() => syncAllOnline(profile.id)}
+            onClick={() => syncAllOnline(profile.id, undefined, false)}
             disabled={syncing}
             title={
               lastSyncedAt
-                ? `Đồng bộ gần nhất: ${new Date(lastSyncedAt).toLocaleString('vi-VN')}`
+                ? `Đã lưu offline lúc: ${new Date(lastSyncedAt).toLocaleString('vi-VN')} — Bấm để đồng bộ bản mới nhất`
                 : 'Bấm để đồng bộ dữ liệu mới nhất'
             }
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
@@ -311,7 +427,7 @@ export const App: React.FC = () => {
             ) : (
               <Wifi className="w-3.5 h-3.5 text-emerald-400" />
             )}
-            <span>{syncing ? 'Đang đồng bộ...' : isOffline ? 'Offline (Cache)' : 'Đồng bộ'}</span>
+            <span>{syncing ? 'Đang đồng bộ...' : isOffline ? 'Offline (Đã lưu)' : 'Đồng bộ'}</span>
           </button>
 
           <div className="flex items-center gap-2 pl-2 border-l border-slate-700">
@@ -326,7 +442,7 @@ export const App: React.FC = () => {
             </div>
             <button
               onClick={handleLogout}
-              title="Đăng xuất"
+              title="Đăng xuất (sẽ xóa cache offline trên máy này)"
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
@@ -360,7 +476,7 @@ export const App: React.FC = () => {
             documents={documents}
             userId={profile.id}
             onRefreshAll={async (cat) => {
-              await syncAllOnline(profile.id, cat);
+              await syncAllOnline(profile.id, cat, false);
             }}
           />
         )}
@@ -372,13 +488,25 @@ export const App: React.FC = () => {
       {/* Desktop Status Footer Bar */}
       <footer className="h-7 bg-slate-900/95 text-slate-400 border-t border-slate-800 px-4 flex items-center justify-between text-[11px] shrink-0 select-none">
         <div className="flex items-center gap-3">
-          <span>
-            {isOffline ? 'Chế độ Offline (Cache)' : 'Đã kết nối Cloud'}
-            {lastSyncedAt ? ` · Đồng bộ: ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+          <span className="inline-flex items-center gap-1.5">
+            <HardDrive className="w-3 h-3 text-emerald-400" />
+            {isOffline ? (
+              <span className="text-amber-300 font-medium">
+                Đang xem Offline — Lưu lúc{' '}
+                {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('vi-VN') : '—'}
+              </span>
+            ) : (
+              <span>
+                Đã lưu offline (tối đa 30 ngày)
+                {lastSyncedAt
+                  ? ` · Cập nhật: ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                  : ''}
+              </span>
+            )}
           </span>
           <span className="hidden md:inline text-slate-600">|</span>
           <span className="hidden md:inline">
-            {Object.values(itemsByVersion).reduce((sum, arr) => sum + arr.length, 0).toLocaleString('vi-VN')} dòng giá trong bộ nhớ
+            {totalCachedRows.toLocaleString('vi-VN')} dòng giá sẵn sàng offline
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -387,7 +515,7 @@ export const App: React.FC = () => {
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
           </span>
-          <span className="text-slate-500 font-mono">v1.0.5</span>
+          <span className="text-slate-500 font-mono">v1.0.6</span>
         </div>
       </footer>
     </div>

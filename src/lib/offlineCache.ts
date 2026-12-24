@@ -3,7 +3,10 @@ import type { PriceCategory, PriceDocument, PriceItem, PriceNote, PriceVersion, 
 const DB_NAME = 'gia_nvl_khaithua_cache_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'kv';
-const MAX_OFFLINE_DAYS = 7;
+// Keep offline data usable for up to 30 days between syncs.
+// Note: As soon as the device comes back online, the app verifies `profiles.is_active`
+// and immediately wipes this cache if the account was locked by Admin.
+const MAX_OFFLINE_DAYS = 30;
 
 export interface CachedAppSnapshot {
   userId: string;
@@ -52,7 +55,6 @@ export async function loadOfflineSnapshot(expectedUserId?: string): Promise<Cach
 
     if (!snapshot) return null;
 
-    // Enforce max offline window (7 days) for company data security
     const ageMs = Date.now() - new Date(snapshot.lastSyncedAt).getTime();
     if (ageMs > MAX_OFFLINE_DAYS * 24 * 60 * 60 * 1000) {
       await clearOfflineSnapshot();
@@ -82,4 +84,15 @@ export async function clearOfflineSnapshot(): Promise<void> {
   } catch {
     // ignore cleanup errors
   }
+}
+
+/**
+ * Check if cached snapshot already contains the exact active versions
+ * returned by the server (allows fast delta-only downloads on refresh!).
+ */
+export function getVersionSignature(cats: PriceCategory[]): string {
+  return cats
+    .map((c) => `${c.code}:${c.active_version_id ?? ''}`)
+    .sort()
+    .join('|');
 }
