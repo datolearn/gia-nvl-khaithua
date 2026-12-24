@@ -748,7 +748,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
               BẢNG GIÁ GIA CÔNG IN MÀNG BOPP — 印OPP膜加工单价表 (MIỀN BẮC)
             </h3>
             <p className="text-xs text-blue-100/90 mt-0.5">
-              {oppMetaNote?.note_text || 'Giá màng trắng: 51.500 đ/kg · Màng bóng 15µm = 13.5 g/m² · Đơn vị: VNĐ/m²'}
+              {oppMetaNote?.note_text || 'Đơn vị: VNĐ/m²'}
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 text-xs font-semibold">

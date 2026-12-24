@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write # lets the last step prove to Supabase that it is this workflow
 
 jobs:
   publish-tauri:
@@ -48,3 +49,8 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+
+      - name: Publish update to Supabase Storage
+        run: node scripts/publish-release.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}

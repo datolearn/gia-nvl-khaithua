@@ -31,27 +31,28 @@ export const STANDARD_TEMPLATE_CATEGORIES = new Set([
   'vm_bao_ngoai',
 ]);
 
+/** Made-up round prices: they only show the layout, real prices must not be in this repo. */
 const DEFAULT_SAMPLES: Record<string, unknown[][]> = {
   nvl_quai: [
-    ['Quai màu', 'Bảng giá quai', '1', '红色 / ĐỎ 485C', 'Quai túi màu', 'đ/kg', null, 58400, 56400, 'Loại AB', ''],
-    ['Quai trắng & đen', 'Bảng giá quai', '13', '白色 / Trắng A', 'Quai trắng', 'đ/kg', null, 55800, null, '', 'Không định mức tối thiểu'],
+    ['Quai màu', 'Bảng giá quai', '1', '红色 / ĐỎ 485C', 'Quai túi màu', 'đ/kg', null, 20000, 19000, 'Loại AB', ''],
+    ['Quai trắng & đen', 'Bảng giá quai', '13', '白色 / Trắng A', 'Quai trắng', 'đ/kg', null, 20000, null, '', 'Không định mức tối thiểu'],
   ],
   nvl_vkd_pe: [
-    ['VKD Loại A', 'Loại A', '1', 'A', 'Vải không dệt', 'đ/kg', null, 47500, 46800, 'Màu trắng', 'Cột Giá bán = Màu đen'],
-    ['Bóng PE (LDPE)', 'LDPE', '1', 'LDPE-PT', 'LDPE - PT / 普通 (再生料)', 'đ/kg', null, 32500, null, '', 'Không VAT — Miền Bắc'],
+    ['VKD Loại A', 'Loại A', '1', 'A', 'Vải không dệt', 'đ/kg', null, 20000, 19000, 'Màu trắng', 'Cột Giá bán = Màu đen'],
+    ['Bóng PE (LDPE)', 'LDPE', '1', 'LDPE-PT', 'LDPE - PT / 普通 (再生料)', 'đ/kg', null, 20000, null, '', 'Không VAT — Miền Bắc'],
   ],
   nvl_opp: [
-    ['1 đến 2 màu', 'Màng bóng 15µm', '1', 'Tiêu chuẩn (ko nền trắng)', 'In 1–2 màu', 'đ/m²', null, 1650, 1800, 'Màng 18µm (+150đ)', 'Màng mờ +50 đ/m²'],
+    ['1 đến 2 màu', 'Màng bóng 15µm', '1', 'Tiêu chuẩn (ko nền trắng)', 'In 1–2 màu', 'đ/m²', null, 1000, 1100, 'Màng 18µm', ''],
   ],
   bao_tan_may: [
-    ['Bạt tấm', '1. Bạt tấm', '1', 'Gấp + bó (折, 捆)', 'Bạt tấm', 'đ/tấm', 550, 550, null, '', ''],
+    ['Bạt tấm', '1. Bạt tấm', '1', 'Gấp + bó (折, 捆)', 'Bạt tấm', 'đ/tấm', 1000, 1000, null, '', ''],
   ],
   bao_tan_cat_ep: [
-    ['Cắt manh bao tấn', 'Cắt manh bao tấn', '1', 'Bao tấn đáy tròn khoét đáy + khoét miệng', '', 'đ/bộ', 2000, 2000, null, '', ''],
-    ['Ép bao tấn', 'Ép bao tấn', '1', 'Ép bao tấn vàng', '1 lần ép', 'đ/bao', 195, 195, null, '', ''],
+    ['Cắt manh bao tấn', 'Cắt manh bao tấn', '1', 'Bao tấn đáy tròn khoét đáy + khoét miệng', '', 'đ/bộ', 1000, 1000, null, '', ''],
+    ['Ép bao tấn', 'Ép bao tấn', '1', 'Ép bao tấn vàng', '1 lần ép', 'đ/bao', 1000, 1000, null, '', ''],
   ],
   vm_bao_ngoai: [
-    ['Bao XK luồn dây vm', 'Viền miệng ngoài', '1', 'Bao XK luồn dây vm', 'Khổ 48-50 cm', 'đ/cái', 150, 200, 50, 'CP khác', 'Tổng = VM ngoài + CP khác'],
+    ['Bao XK luồn dây vm', 'Viền miệng ngoài', '1', 'Bao XK luồn dây vm', 'Khổ 48-50 cm', 'đ/cái', 1000, 1500, 500, 'CP khác', 'Tổng = VM ngoài + CP khác'],
   ],
 };
 

@@ -1,3 +1,4 @@
+import type { CartonRates } from './cartonRates';
 import type { PriceCategory, PriceDocument, PriceItem, PriceNote, PriceVersion, Profile } from '@/types';
 
 const DB_NAME = 'gia_nvl_khaithua_cache_v1';
@@ -17,6 +18,8 @@ export interface CachedAppSnapshot {
   itemsByVersion: Record<string, PriceItem[]>;
   notesByVersion: Record<string, PriceNote[]>;
   documents: PriceDocument[];
+  /** Missing in snapshots written before v1.0.21 */
+  cartonRates?: CartonRates | null;
 }
 
 function openDB(): Promise<IDBDatabase> {
