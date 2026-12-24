@@ -122,7 +122,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
               KT
             </div>
             <div>
-              <h1 className="text-xl font-bold leading-tight">Bảng Giá NVL & Gia Công</h1>
+              <h1 className="text-xl font-bold leading-tight">KHO GIÁ NGUYÊN LIỆU</h1>
               <p className="text-xs text-blue-100/90 mt-0.5">Công ty TNHH Khải Thừa Việt Nam</p>
             </div>
           </div>

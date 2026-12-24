@@ -52,7 +52,7 @@ import {
   getWelcomeWish,
 } from '@/components/AuthorBrandingModals';
 
-const APP_VERSION = 'v1.0.18';
+const APP_VERSION = 'v1.0.19';
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 
@@ -410,7 +410,7 @@ export const App: React.FC = () => {
             <div className="w-12 h-12 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3">
               <Loader2 className="w-6 h-6 animate-spin text-amber-300" />
             </div>
-            <div className="text-base font-bold">Đang đồng bộ dữ liệu bảng giá Khải Thừa...</div>
+            <div className="text-base font-bold">Đang đồng bộ dữ liệu KHO GIÁ NGUYÊN LIỆU...</div>
             <div className="text-xs text-blue-100/90 mt-0.5">
               Vui lòng đợi trong giây lát để cập nhật giá mới nhất
             </div>
@@ -477,7 +477,7 @@ export const App: React.FC = () => {
               KT
             </div>
             <div className="leading-tight">
-              <div className="text-[15px] font-bold tracking-tight">Bảng Giá NVL</div>
+              <div className="text-[15px] font-bold tracking-tight">KHO GIÁ NGUYÊN LIỆU</div>
               <div className="text-[11px] text-slate-300">Khải Thừa Việt Nam</div>
             </div>
           </div>

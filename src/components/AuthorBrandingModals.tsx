@@ -124,7 +124,7 @@ export const GoodbyeOverlay: React.FC<GoodbyeOverlayProps> = ({ message, onClose
             <Heart className="w-6 h-6 text-amber-300 fill-amber-300" />
           </div>
           <h3 className="text-lg font-bold">Tạm biệt & Hẹn gặp lại!</h3>
-          <p className="text-xs text-blue-100 mt-0.5">Bảng Giá NVL — Công ty TNHH Khải Thừa Việt Nam</p>
+          <p className="text-xs text-blue-100 mt-0.5">KHO GIÁ NGUYÊN LIỆU — Công ty TNHH Khải Thừa Việt Nam</p>
         </div>
 
         <div className="p-6 space-y-4">
@@ -194,7 +194,7 @@ export const AboutAuthorModal: React.FC<AboutAuthorModalProps> = ({
                 {easterEgg ? '🎉 Phát hiện đồng nghiệp tò mò!' : 'Bản quyền & Tác giả phần mềm'}
               </h3>
               <p className="text-xs text-white/85 mt-0.5">
-                Bảng Giá NVL & Gia Công Khải Thừa · {version}
+                KHO GIÁ NGUYÊN LIỆU · {version}
               </p>
             </div>
           </div>
