@@ -361,6 +361,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const hasWorkerCol = useMemo(() => filteredItems.some((i) => i.worker_price !== null), [filteredItems]);
   const hasLeaderCol = useMemo(() => filteredItems.some((i) => i.leader_price !== null), [filteredItems]);
   const hasSecondaryCol = useMemo(() => filteredItems.some((i) => i.secondary_price !== null), [filteredItems]);
+  const hasChangeCol = useMemo(
+    () => filteredItems.some((i) => i.price_change_pct !== null && i.price_change_pct !== 0),
+    [filteredItems]
+  );
 
   const exactManhHit =
     showManhLayout &&
@@ -469,13 +473,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
   }, [isCartonCategory, sourceItems]);
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
-  const rowPad = compact ? 'py-2 px-3.5' : 'py-3 px-4';
+  const rowPad = compact ? 'py-2 px-2.5' : 'py-2.5 px-3';
+  const numPad = compact ? 'py-2 px-2' : 'py-2.5 px-2.5';
 
   return (
     <div className="flex h-full overflow-hidden">
       {/* Colorful Collapsible Left Category Rail */}
       {sidebarOpen && (
-        <aside className="w-[276px] shrink-0 bg-slate-100/90 border-r border-slate-300/80 flex flex-col overflow-y-auto">
+        <aside className="w-[252px] shrink-0 bg-slate-100/90 border-r border-slate-300/80 flex flex-col overflow-y-auto">
           <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between sticky top-0 z-10">
             <div className="text-xs font-bold text-slate-700 uppercase tracking-wide">
               Danh mục bảng giá
@@ -1098,68 +1103,72 @@ export const LookupView: React.FC<LookupViewProps> = ({
             <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className={`w-full border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
-                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase sticky top-0 z-10 border-b-2 border-slate-300">
+                  <thead className="bg-slate-100 text-slate-700 text-[11.5px] uppercase sticky top-0 z-10 border-b-2 border-slate-300">
                     <tr>
                       {searchAllCategories && (
-                        <th className="px-3.5 py-2.5 text-left font-semibold whitespace-nowrap">Danh mục</th>
+                        <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
                       )}
-                      <th className="px-3.5 py-2.5 text-left font-semibold whitespace-nowrap">
-                        {showGiaCongLayout ? 'Phân loại túi' : 'Nhóm / Loại'}
+                      <th className="px-2.5 py-2.5 text-left font-bold w-[124px]">
+                        {showGiaCongLayout ? 'Phân loại' : 'Nhóm / Loại'}
                       </th>
                       {showGiaCongLayout && (
-                        <th className="px-3.5 py-2.5 text-left font-semibold whitespace-nowrap">Mục gia công</th>
+                        <th className="px-2.5 py-2.5 text-left font-bold w-[116px]">Mục GC</th>
                       )}
                       {showManhLayout ? (
                         <>
                           <th
                             onClick={() => toggleSort('gsm')}
-                            className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                            className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
                           >
                             Định lượng (g/m²){renderSortIcon('gsm')}
                           </th>
                           <th
                             onClick={() => toggleSort('width_cm')}
-                            className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                            className="px-3 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
                           >
                             Khổ rộng (cm){renderSortIcon('width_cm')}
                           </th>
                         </>
                       ) : (
                         <>
-                          <th className="px-3.5 py-2.5 text-left font-semibold">Tên hạng mục / Công đoạn</th>
+                          <th className="px-3 py-2.5 text-left font-bold min-w-[260px] w-[42%]">
+                            Tên hạng mục / Công đoạn
+                          </th>
                           {!showGiaCongLayout && (
-                            <th className="px-3.5 py-2.5 text-left font-semibold whitespace-nowrap">Quy cách</th>
+                            <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap">Quy cách</th>
                           )}
                         </>
                       )}
                       {hasLeaderCol && (
-                        <th className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap">ĐG Tổ trưởng</th>
+                        <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap">ĐG Tổ trưởng</th>
                       )}
                       {hasWorkerCol && (
                         <th
                           onClick={() => toggleSort('worker_price')}
-                          className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                          className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
                         >
                           Đơn giá CN{renderSortIcon('worker_price')}
                         </th>
                       )}
-                        <th
-                          onClick={() => toggleSort('sell_price')}
-                          className="px-4 py-3 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
-                        >
-                          Giá bán{renderSortIcon('sell_price')}
-                        </th>
-                      {hasSecondaryCol && (
-                        <th className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap">Giá phụ / Tham chiếu</th>
-                      )}
-                      <th className="px-3.5 py-2.5 text-center font-semibold whitespace-nowrap">ĐVT</th>
                       <th
-                        onClick={() => toggleSort('price_change_pct')}
-                        className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                        onClick={() => toggleSort('sell_price')}
+                        className="px-3 py-2.5 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
                       >
-                        Biến động{renderSortIcon('price_change_pct')}
+                        Giá bán{renderSortIcon('sell_price')}
                       </th>
-                      <th className="px-3 py-2.5 text-center font-semibold w-20 whitespace-nowrap">Thao tác</th>
+                      {hasSecondaryCol && (
+                        <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap">Giá cũ</th>
+                      )}
+                      <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap w-[62px]">ĐVT</th>
+                      {hasChangeCol && (
+                        <th
+                          onClick={() => toggleSort('price_change_pct')}
+                          className="px-2 py-2.5 text-right font-bold whitespace-nowrap cursor-pointer hover:text-blue-700 select-none"
+                        >
+                          Biến động{renderSortIcon('price_change_pct')}
+                        </th>
+                      )}
+                      <th className="px-2 py-2.5 text-center font-bold w-[68px] whitespace-nowrap">Tác vụ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1174,30 +1183,30 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group"
                         >
                           {searchAllCategories && (
-                            <td className={`${rowPad} text-[11.5px] whitespace-nowrap`}>
+                            <td className={`${numPad} text-[11.5px] whitespace-nowrap`}>
                               <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
                                 {categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code}
                               </span>
                             </td>
                           )}
-                          <td className={`${rowPad} text-xs font-medium text-slate-700 whitespace-nowrap`}>
+                          <td className={`${numPad} text-xs font-medium text-slate-700 max-w-[132px]`}>
                             {showGiaCongLayout ? (
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold">
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold leading-tight break-words">
                                 {item.sub_group}
                               </span>
                             ) : (
                               <>
-                                <div className="font-medium">{item.sub_group}</div>
+                                <div className="font-medium leading-snug">{item.sub_group}</div>
                                 {item.section && item.section !== item.sub_group && !showManhLayout && (
-                                  <div className="text-[11px] text-slate-400 truncate max-w-[190px]">{item.section}</div>
+                                  <div className="text-[11px] text-slate-400 truncate max-w-[160px]">{item.section}</div>
                                 )}
                               </>
                             )}
                           </td>
                           {showGiaCongLayout && (
-                            <td className={`${rowPad} text-xs whitespace-nowrap`}>
+                            <td className={`${numPad} text-xs max-w-[124px]`}>
                               {item.section && item.section !== item.sub_group ? (
-                                <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium leading-tight break-words">
                                   {item.section}
                                 </span>
                               ) : (
@@ -1216,37 +1225,39 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             </>
                           ) : (
                             <>
-                              <td className={`${rowPad} text-slate-900`}>
-                                <div className="font-medium leading-snug">{item.item_name}</div>
+                              <td className={`${rowPad} text-slate-900 min-w-[260px]`}>
+                                <div className="font-semibold leading-snug break-words">{item.item_name}</div>
                                 {showGiaCongLayout && item.spec && (
-                                  <div className="text-[11px] text-slate-500 mt-0.5">Quy cách: {item.spec}</div>
+                                  <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">
+                                    Quy cách: {item.spec}
+                                  </div>
                                 )}
                                 {item.note && (
-                                  <div className="text-[11px] text-slate-500 mt-0.5">{item.note}</div>
+                                  <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">{item.note}</div>
                                 )}
                               </td>
                               {!showGiaCongLayout && (
-                                <td className={`${rowPad} text-xs text-slate-600 whitespace-nowrap`}>
+                                <td className={`${numPad} text-xs text-slate-600`}>
                                   {item.spec || '—'}
                                 </td>
                               )}
                             </>
                           )}
                           {hasLeaderCol && (
-                            <td className={`${rowPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
+                            <td className={`${numPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
                               {formatMoney(item.leader_price, item.currency)}
                             </td>
                           )}
                           {hasWorkerCol && (
-                            <td className={`${rowPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
+                            <td className={`${numPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
                               {formatMoney(item.worker_price, item.currency)}
                             </td>
                           )}
-                          <td className={`${rowPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
+                          <td className={`${numPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
                             {formatMoney(item.sell_price, item.currency)}
                           </td>
                           {hasSecondaryCol && (
-                            <td className={`${rowPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
+                            <td className={`${numPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
                               {item.secondary_price !== null ? (
                                 <div>
                                   <div className="font-semibold text-slate-700">
@@ -1261,30 +1272,32 @@ export const LookupView: React.FC<LookupViewProps> = ({
                               )}
                             </td>
                           )}
-                          <td className={`${rowPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
+                          <td className={`${numPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
                             {item.unit}
                           </td>
-                          <td className={`${rowPad} text-right whitespace-nowrap`}>
-                            {item.price_change_pct !== null && item.price_change_pct > 0 ? (
-                              <span
-                                title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full"
-                              >
-                                <TrendingUp className="w-3 h-3" />+{item.price_change_pct}%
-                              </span>
-                            ) : item.price_change_pct !== null && item.price_change_pct < 0 ? (
-                              <span
-                                title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full"
-                              >
-                                <TrendingDown className="w-3 h-3" />
-                                {item.price_change_pct}%
-                              </span>
-                            ) : (
-                              <span className="text-xs text-slate-300">—</span>
-                            )}
-                          </td>
-                          <td className={`${compact ? 'px-2 py-1' : 'px-3 py-1.5'} text-center whitespace-nowrap`}>
+                          {hasChangeCol && (
+                            <td className={`${numPad} text-right whitespace-nowrap`}>
+                              {item.price_change_pct !== null && item.price_change_pct > 0 ? (
+                                <span
+                                  title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
+                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full"
+                                >
+                                  <TrendingUp className="w-3 h-3" />+{item.price_change_pct}%
+                                </span>
+                              ) : item.price_change_pct !== null && item.price_change_pct < 0 ? (
+                                <span
+                                  title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
+                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full"
+                                >
+                                  <TrendingDown className="w-3 h-3" />
+                                  {item.price_change_pct}%
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-300">—</span>
+                              )}
+                            </td>
+                          )}
+                          <td className={`${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'} text-center whitespace-nowrap`}>
                             <div className="inline-flex items-center gap-0.5">
                               <button
                                 onClick={(e) => handleCopyItem(item, e)}
