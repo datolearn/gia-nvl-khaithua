@@ -249,6 +249,82 @@ function parseManhWorkbook(
   };
 }
 
+function normalizeMaySection(raw: string): string {
+  const cleaned = raw.replace(/^[IVX]+\.\s*/i, '').trim();
+  const lower = cleaned.toLowerCase();
+  if (!cleaned) return '';
+  if (lower.includes('may quai túi hộp')) return 'May quai (Túi hộp / lạnh)';
+  if (lower.includes('túi hộp khoá') || lower.includes('túi hộp khóa')) return 'Túi hộp khóa (nắp bổ giữa)';
+  if (lower.includes('túi lạnh thường')) return 'Túi lạnh thường';
+  if (lower.includes('túi hộp lạnh')) return 'Túi hộp lạnh (khóa bổ giữa)';
+  if (lower.includes('túi lạnh hộp nắp vuông')) return 'Túi lạnh hộp nắp vuông';
+  if (lower.includes('miệng thân') && lower.includes('hông')) return 'May miệng thân & hông';
+  if (lower.includes('miệng thân')) return 'May miệng thân';
+  if (lower.includes('miệng hông')) return 'May miệng hông';
+  if (lower.includes('miệng') || lower === '口' || lower.startsWith('miệng ')) return 'May miệng';
+  if (lower.includes('quai') || lower.startsWith('quai ')) return 'May quai';
+  if (lower.includes('đáy') || lower.startsWith('đáy ')) return 'May đáy';
+  if (lower.includes('viền') || lower.startsWith('viền ')) return 'Viền';
+  if (lower.includes('gấp') || lower.includes('kiểm')) return 'Gấp - Kiểm túi';
+  if (lower.includes('chi tiết phụ')) return 'Chi tiết phụ';
+  if (lower.includes('kích thước to') || lower.includes('hỗ trợ')) return 'Hỗ trợ kích thước to';
+  return cleaned;
+}
+
+function classifyPhuTroSection(name: string): string {
+  const lower = name.toLowerCase();
+  if (/sửa |tháo,|viền lại khóa|viền lại 再|may mẫu|phối mẫu|sửa máy|dạy việc|lau sơn|^lệch|^sườn /.test(lower)) {
+    return 'Sửa hàng & Hàng mẫu';
+  }
+  if (/kiểm|dò kim|kcs|nghiêm thu|nghiệm thu/.test(lower)) {
+    return 'Kiểm hàng & Dò kim';
+  }
+  if (/tem|thẻ bài|cúc|khuy|đục .*lỗ|dập lỗ|đục lỗ/.test(lower)) {
+    return 'Tem, Thẻ bài & Cúc';
+  }
+  if (/khóa|khoá|nhám|viền|quai|đáy|thảm|miếng pp|miếng lót|ống nhựa|cắt manh/.test(lower)) {
+    return 'Phụ kiện, Khóa & Viền';
+  }
+  if (/gấp|lồng |đếm|bó |dán vỏ|hộp trưng bày|hộp dislay|đẩy đáy/.test(lower)) {
+    return 'Gấp, Đếm & Đóng gói';
+  }
+  return 'Công đoạn phụ khác';
+}
+
+function classifyCatManhGroup(name: string): { subGroup: string; section: string } {
+  const lower = name.toLowerCase();
+  if (/may |dập nhiệt|ghim tấm xốp|cắt \+ may|cắt may/.test(lower)) {
+    return { subGroup: 'May / Dập nhiệt tự động', section: /miệng/.test(lower) ? 'May miệng + Cắt' : /sườn/.test(lower) ? 'Dập nhiệt sườn' : 'Cắt & May / Dập nhiệt' };
+  }
+  if (/thân/.test(lower)) {
+    return { subGroup: 'Cắt thân túi', section: /sang dấu/.test(lower) ? 'Sang dấu thân' : /cắt, xẻ/.test(lower) ? 'Thân túi (cắt, xẻ)' : 'Thân túi' };
+  }
+  if (/đáy|sườn|góc/.test(lower)) {
+    return { subGroup: 'Cắt đáy & sườn', section: /sang dấu/.test(lower) ? 'Sang dấu đáy' : 'Đáy, sườn' };
+  }
+  if (/manh khóa|đáp khóa|dây |quai /.test(lower)) {
+    return { subGroup: 'Manh khóa & Dây quai', section: /khóa/.test(lower) ? 'Manh khóa / Đáp khóa' : 'Dây / Quai xuất khẩu' };
+  }
+  return { subGroup: 'Cắt manh khác', section: 'Cắt manh đặc biệt' };
+}
+
+function classifyCatQuaiGroup(name: string, rawSection: string): { subGroup: string; section: string } {
+  const lower = name.toLowerCase();
+  if (/máy tự động/i.test(rawSection) || /dài <=|dài >/.test(lower)) {
+    return { subGroup: 'Cắt quai tự động', section: 'Máy tự động cắt quai' };
+  }
+  if (/lọc |sang dấu/.test(lower)) {
+    return { subGroup: 'Lọc manh & Sang dấu', section: /sang dấu/.test(lower) ? 'Sang dấu' : 'Lọc manh' };
+  }
+  if (/lồng khóa|lồng củ khóa/.test(lower)) {
+    return { subGroup: 'Lồng khóa', section: 'Lồng khóa' };
+  }
+  if (/cắt |tở\+cắt/.test(lower)) {
+    return { subGroup: 'Cắt dây, quai & nhám', section: /nhám/.test(lower) ? 'Cắt nhám' : /khóa|khoá/.test(lower) ? 'Cắt dây khóa' : 'Cắt dây quai' };
+  }
+  return { subGroup: 'Phụ trợ cắt quai', section: 'Đóng bao & Nhập kho' };
+}
+
 /**
  * Parser 2: May túi nhà máy (ĐƠN GIÁ MAY TÚI NM)
  */
@@ -264,7 +340,7 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
   const sheetLabels: Record<string, string> = {
     'giá ống': 'Túi ống + Chắp sườn',
     'Giá viền OK': 'Túi viền',
-    'túi khóa': 'Túi khóa',
+    'túi khóa': 'Túi viền khóa',
     'phụ trợ1': 'Công đoạn phụ may túi',
   };
 
@@ -283,12 +359,18 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
 
     for (let r = 0; r < Math.min(rows.length, 10); r++) {
       const row = rows[r] ?? [];
+      // Must be a real table header row containing a price column (prevents matching sheet title rows!)
+      const hasPriceHeader = row.some((cell) => {
+        const h = cellSingleLine(cell).toLowerCase();
+        return h.includes('đơn giá cn') || h.includes('giá bán') || h.includes('销售价') || h.includes('工人');
+      });
+      if (!hasPriceHeader) continue;
+
       for (let c = 0; c < Math.min(row.length, 10); c++) {
         const txt = cellSingleLine(row[c]).toLowerCase();
-        if (txt.includes('tên công đoạn') || txt.includes('工段')) {
+        if (txt.includes('tên công đoạn') || (txt.includes('工段') && c >= 1)) {
           headerRowIdx = r;
           nameCol = c;
-          // Discover price columns to the right
           for (let k = c + 1; k < Math.min(row.length, 10); k++) {
             const h = cellSingleLine(row[k]).toLowerCase();
             if (h.includes('đơn giá cn') || h.includes('工人')) workerCol = k;
@@ -308,6 +390,7 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
     if (headerRowIdx < 0) continue;
 
     const subGroup = sheetLabels[sheetName.trim()] ?? sheetName.trim();
+    const isPhuTroSheet = sheetName.trim().toLowerCase().includes('phụ trợ');
     parsedSheets.push(sheetName);
     let currentSection = '';
     const seenKeys = new Set<string>();
@@ -326,14 +409,23 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
 
       // Section header (Roman numeral I, II, III, IV, V...)
       if (/^[IVX]+\.?$/i.test(col0) && name && workerPrice === null && sellPrice === null) {
-        currentSection = `${col0}. ${name}`;
+        currentSection = normalizeMaySection(`${col0}. ${name}`);
         continue;
       }
 
-      // Footnote / surcharge rule (no numeric price, meaningful Vietnamese/Chinese sentence)
+      // Skip inline group headings inside phụ trợ1 (no valid prices)
       if (workerPrice === null && sellPrice === null) {
         const text = [col0, name].filter(Boolean).join(' ').trim();
-        if (text.length >= 12) {
+        if (isPhuTroSheet && (/kiểm côn trùng|kiểm hàng loại 2|sửa hàng|lương tổ trưởng|túi viền/i.test(text))) {
+          continue;
+        }
+        if (text.length >= 12 && !/đơn giá này áp dụng/i.test(text)) {
+          notes.push({
+            sub_group: subGroup,
+            note_text: text,
+            sort_order: notes.length + 1,
+          });
+        } else if (/đơn giá này áp dụng/i.test(text)) {
           notes.push({
             sub_group: subGroup,
             note_text: text,
@@ -344,6 +436,7 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
       }
 
       if (!name) continue;
+      if (isPhuTroSheet && workerPrice === 0 && sellPrice === null) continue;
 
       if (isErrorCell(row[workerCol]) || isErrorCell(row[sellCol])) {
         warnings.push({
@@ -355,7 +448,9 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
         continue;
       }
 
-      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      const sectionLabel = isPhuTroSheet ? classifyPhuTroSection(name) : currentSection || 'Chung';
+
+      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(sectionLabel)}|${normalizeKeySegment(name)}`;
       let itemKey = baseKey;
       let dup = 2;
       while (seenKeys.has(itemKey)) {
@@ -368,7 +463,7 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
         category_code: 'may_tui_nm',
         item_key: itemKey,
         sub_group: subGroup,
-        section: currentSection,
+        section: sectionLabel,
         item_code: col0,
         item_name: name,
         spec: '',
@@ -385,7 +480,7 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
         price_change_pct: null,
         sheet_effective_date: detectedDate ?? '',
         note: '',
-        search_text: buildSearchText(subGroup, currentSection, col0, name, unit),
+        search_text: buildSearchText(subGroup, sectionLabel, col0, name, unit),
         sort_order: sortOrder,
       });
     }
@@ -430,7 +525,7 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
       const row = rows[r] ?? [];
       for (let c = 0; c < Math.min(row.length, 10); c++) {
         const txt = cellSingleLine(row[c]).toLowerCase();
-        if (txt.includes('tên công đoạn') || txt.includes('工段')) {
+        if (txt.includes('tên công đoạn') || (txt.includes('工段') && c >= 1)) {
           headerRowIdx = r;
           nameCol = c;
           for (let k = c + 1; k < Math.min(row.length, 12); k++) {
@@ -454,7 +549,12 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
     if (headerRowIdx < 0 || activePriceCol < 0) continue;
     if (sheetDate && (!detectedDate || sheetDate > detectedDate)) detectedDate = sheetDate;
 
-    const subGroup = sheetName.replace(/对比|01,04,2026/g, '').trim() || sheetName.trim();
+    const rawSub = sheetName.replace(/对比|01,04,2026/g, '').trim().toLowerCase();
+    let subGroup = sheetName.replace(/对比|01,04,2026/g, '').trim() || sheetName.trim();
+    if (rawSub.includes('hàng hộp')) subGroup = 'Túi hộp & Túi lạnh';
+    else if (rawSub.includes('viền')) subGroup = 'Túi viền';
+    else if (rawSub.includes('ống')) subGroup = 'Túi ống';
+
     parsedSheets.push(sheetName);
     let currentSection = '';
     const seenKeys = new Set<string>();
@@ -476,7 +576,7 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
       const rowNote = noteCol >= 0 ? cellSingleLine(row[noteCol]) : '';
 
       if (/^[IVX]+\.?$/i.test(col0) && name && sellPrice === null) {
-        currentSection = `${col0}. ${name}`;
+        currentSection = normalizeMaySection(`${col0}. ${name}`);
         continue;
       }
 
@@ -501,7 +601,7 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
         category_code: 'may_tui_ngoai',
         item_key: itemKey,
         sub_group: subGroup,
-        section: currentSection,
+        section: currentSection || 'Chung',
         item_code: col0,
         item_name: name,
         spec: '',
@@ -604,7 +704,7 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
       if (basePrice === null && workerPrice === null && sellPrice === null) {
         const text = [col0, rawProd, spec].filter(Boolean).join(' ').trim();
         if (text.length >= 12) {
-          notes.push({ sub_group: 'Cắt manh túi', note_text: text, sort_order: notes.length + 1 });
+          notes.push({ sub_group: '', note_text: text, sort_order: notes.length + 1 });
         }
         continue;
       }
@@ -615,6 +715,7 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
       const productName = rawProd || lastProductName;
       if (!productName) continue;
 
+      const { subGroup, section } = classifyCatManhGroup(productName);
       const fullSpec = spec ? `Khổ ${spec} cm` : '';
       let baseKey = `CAT_MANH|${normalizeKeySegment(productName)}|${normalizeKeySegment(spec || 'DEFAULT')}`;
       let itemKey = baseKey;
@@ -626,8 +727,8 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
       items.push({
         category_code: 'cat_manh',
         item_key: itemKey,
-        sub_group: 'Cắt manh túi',
-        section: productName.split(' ')[0] ? (spec ? productName : 'Công đoạn khác') : '',
+        sub_group: subGroup,
+        section,
         item_code: col0,
         item_name: productName,
         spec: fullSpec,
@@ -644,7 +745,7 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
         price_change_pct: null,
         sheet_effective_date: detectedDate ?? '',
         note: '',
-        search_text: buildSearchText('Cắt manh', productName, fullSpec, spec, unit),
+        search_text: buildSearchText('Cắt manh', subGroup, section, productName, fullSpec, spec, unit),
         sort_order: sortOrder,
       });
     }
@@ -726,13 +827,14 @@ function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
         if (/các loại khác|其他的工段/i.test(text)) {
           currentSection = text;
         } else if (text.length >= 10) {
-          notes.push({ sub_group: 'Cắt quai túi', note_text: text, sort_order: notes.length + 1 });
+          notes.push({ sub_group: '', note_text: text, sort_order: notes.length + 1 });
         }
         continue;
       }
 
       if (!name) continue;
-      let baseKey = `CAT_QUAI|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      const { subGroup, section } = classifyCatQuaiGroup(name, currentSection);
+      let baseKey = `CAT_QUAI|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(name)}`;
       let itemKey = baseKey;
       let dup = 2;
       while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
@@ -743,8 +845,8 @@ function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
       items.push({
         category_code: 'cat_quai',
         item_key: itemKey,
-        sub_group: currentSection,
-        section: currentSection,
+        sub_group: subGroup,
+        section,
         item_code: col0,
         item_name: name,
         spec: '',
@@ -761,7 +863,7 @@ function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
         price_change_pct: null,
         sheet_effective_date: detectedDate ?? '',
         note: '',
-        search_text: buildSearchText('Cắt quai', currentSection, name, unit),
+        search_text: buildSearchText('Cắt quai', subGroup, section, name, unit),
         sort_order: sortOrder,
       });
     }

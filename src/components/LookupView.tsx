@@ -46,6 +46,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchAllCategories, setSearchAllCategories] = useState(false);
   const [selectedSubGroup, setSelectedSubGroup] = useState<string>('ALL');
+  const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [selectedGsm, setSelectedGsm] = useState<string>('ALL');
   const [selectedWidth, setSelectedWidth] = useState<string>('ALL');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
@@ -69,6 +70,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
     const activeId = selectedCategory.active_version_id ?? categoryVersions[0]?.id ?? '';
     setSelectedVersionId(activeId);
     setSelectedSubGroup('ALL');
+    setSelectedSection('ALL');
     setSelectedGsm('ALL');
     setSelectedWidth('ALL');
     setPageSize(150);
@@ -100,6 +102,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   );
 
   const isManhCategory = selectedCategory?.group_type === 'manh';
+  const isGiaCongCategory = selectedCategory?.group_type === 'gia_cong';
 
   const sourceItems = useMemo(() => {
     if (searchAllCategories && searchQuery.trim()) {
@@ -121,14 +124,26 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return allNotes.filter((n) => !n.sub_group || n.sub_group === selectedSubGroup);
   }, [searchAllCategories, selectedVersionId, notesByVersion, selectedSubGroup]);
 
-  // Distinct sub_groups, gsm, widths for cascading smart filters
+  // Distinct sub_groups, sections, gsm, widths for cascading smart filters
   const subGroups = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, number>();
     for (const i of sourceItems) {
-      if (i.sub_group) set.add(i.sub_group);
+      if (i.sub_group) map.set(i.sub_group, (map.get(i.sub_group) ?? 0) + 1);
     }
-    return Array.from(set);
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [sourceItems]);
+
+  const sectionOptions = useMemo(() => {
+    if (isManhCategory || searchAllCategories) return [];
+    const map = new Map<string, number>();
+    for (const i of sourceItems) {
+      if (selectedSubGroup !== 'ALL' && i.sub_group !== selectedSubGroup) continue;
+      if (i.section && i.section !== i.sub_group) {
+        map.set(i.section, (map.get(i.section) ?? 0) + 1);
+      }
+    }
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
+  }, [isManhCategory, searchAllCategories, sourceItems, selectedSubGroup]);
 
   const gsmOptions = useMemo(() => {
     if (!isManhCategory || searchAllCategories) return [];
@@ -162,6 +177,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
         if (isManhCategory) {
           if (selectedGsm !== 'ALL' && String(item.gsm) !== selectedGsm) return false;
           if (selectedWidth !== 'ALL' && String(item.width_cm) !== selectedWidth) return false;
+        } else if (selectedSection !== 'ALL' && item.section !== selectedSection) {
+          return false;
         }
       }
       if (tokens.length > 0) {
@@ -172,7 +189,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       }
       return true;
     });
-  }, [sourceItems, searchQuery, searchAllCategories, selectedSubGroup, isManhCategory, selectedGsm, selectedWidth]);
+  }, [sourceItems, searchQuery, searchAllCategories, selectedSubGroup, selectedSection, isManhCategory, selectedGsm, selectedWidth]);
 
   const hasWorkerCol = useMemo(() => filteredItems.some((i) => i.worker_price !== null), [filteredItems]);
   const hasLeaderCol = useMemo(() => filteredItems.some((i) => i.leader_price !== null), [filteredItems]);
@@ -325,81 +342,190 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
           {/* Cascading Smart Filters */}
           {!searchAllCategories && sourceItems.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <div className="flex items-center gap-1 text-xs font-medium text-slate-500 mr-1">
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Lọc nhanh:</span>
-              </div>
-
-              {subGroups.length > 1 && (
-                <select
-                  value={selectedSubGroup}
-                  onChange={(e) => {
-                    setSelectedSubGroup(e.target.value);
-                    setSelectedGsm('ALL');
-                    setSelectedWidth('ALL');
-                  }}
-                  className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
-                >
-                  <option value="ALL">
-                    {isManhCategory ? `Tất cả loại manh (${subGroups.length})` : `Tất cả nhóm (${subGroups.length})`}
-                  </option>
+            <div className="space-y-2 pt-0.5">
+              {/* Row 1: Bag Type / Sub-group pills for Gia công */}
+              {isGiaCongCategory && subGroups.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-500 mr-1">
+                    {selectedCategory?.code.startsWith('cat_') ? 'Phân nhóm:' : 'Phân loại túi:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubGroup('ALL');
+                      setSelectedSection('ALL');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      selectedSubGroup === 'ALL'
+                        ? 'bg-blue-700 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    Tất cả ({sourceItems.length})
+                  </button>
                   {subGroups.map((sg) => (
-                    <option key={sg} value={sg}>
-                      {sg}
-                    </option>
+                    <button
+                      key={sg.name}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubGroup(sg.name);
+                        setSelectedSection('ALL');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        selectedSubGroup === sg.name
+                          ? 'bg-blue-700 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {sg.name}{' '}
+                      <span
+                        className={
+                          selectedSubGroup === sg.name ? 'text-blue-200 font-normal' : 'text-slate-400 font-normal'
+                        }
+                      >
+                        ({sg.count})
+                      </span>
+                    </button>
                   ))}
-                </select>
+                </div>
               )}
 
-              {isManhCategory && gsmOptions.length > 0 && (
-                <select
-                  value={selectedGsm}
-                  onChange={(e) => {
-                    setSelectedGsm(e.target.value);
-                    setSelectedWidth('ALL');
-                  }}
-                  className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
-                >
-                  <option value="ALL">Tất cả định lượng (g/m²)</option>
-                  {gsmOptions.map((g) => (
-                    <option key={g} value={String(g)}>
-                      {g} g/m²
-                    </option>
+              {/* Row 2: Mục gia công pills for Gia công */}
+              {isGiaCongCategory && sectionOptions.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-500 mr-1">Mục gia công:</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSection('ALL')}
+                    className={`px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                      selectedSection === 'ALL'
+                        ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
+                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Tất cả mục
+                  </button>
+                  {sectionOptions.map((sec) => (
+                    <button
+                      key={sec.name}
+                      type="button"
+                      onClick={() => setSelectedSection(sec.name)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                        selectedSection === sec.name
+                          ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {sec.name}{' '}
+                      <span className="text-[11px] opacity-65">({sec.count})</span>
+                    </button>
                   ))}
-                </select>
+                </div>
               )}
 
-              {isManhCategory && widthOptions.length > 0 && (
-                <select
-                  value={selectedWidth}
-                  onChange={(e) => setSelectedWidth(e.target.value)}
-                  className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
-                >
-                  <option value="ALL">Tất cả khổ rộng (cm)</option>
-                  {widthOptions.map((w) => (
-                    <option key={w} value={String(w)}>
-                      Khổ {w} cm
-                    </option>
-                  ))}
-                </select>
-              )}
+              {/* Standard dropdown bar for Manh / NVL phụ / Tham khảo + reset & count */}
+              <div className="flex flex-wrap items-center gap-2">
+                {!isGiaCongCategory && (
+                  <>
+                    <div className="flex items-center gap-1 text-xs font-medium text-slate-500 mr-1">
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>Lọc nhanh:</span>
+                    </div>
 
-              {(selectedSubGroup !== 'ALL' || selectedGsm !== 'ALL' || selectedWidth !== 'ALL') && (
-                <button
-                  onClick={() => {
-                    setSelectedSubGroup('ALL');
-                    setSelectedGsm('ALL');
-                    setSelectedWidth('ALL');
-                  }}
-                  className="text-xs text-blue-700 hover:underline px-1.5 py-1 cursor-pointer"
-                >
-                  Đặt lại bộ lọc
-                </button>
-              )}
+                    {subGroups.length > 1 && (
+                      <select
+                        value={selectedSubGroup}
+                        onChange={(e) => {
+                          setSelectedSubGroup(e.target.value);
+                          setSelectedSection('ALL');
+                          setSelectedGsm('ALL');
+                          setSelectedWidth('ALL');
+                        }}
+                        className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="ALL">
+                          {isManhCategory
+                            ? `Tất cả loại manh (${subGroups.length})`
+                            : `Tất cả nhóm (${subGroups.length})`}
+                        </option>
+                        {subGroups.map((sg) => (
+                          <option key={sg.name} value={sg.name}>
+                            {sg.name} ({sg.count})
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
-              <div className="ml-auto text-xs text-slate-500">
-                Hiển thị <strong className="text-slate-800">{filteredItems.length.toLocaleString('vi-VN')}</strong> dòng
+                    {!isManhCategory && sectionOptions.length > 1 && (
+                      <select
+                        value={selectedSection}
+                        onChange={(e) => setSelectedSection(e.target.value)}
+                        className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="ALL">Tất cả mục ({sectionOptions.length})</option>
+                        {sectionOptions.map((sec) => (
+                          <option key={sec.name} value={sec.name}>
+                            {sec.name} ({sec.count})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {isManhCategory && gsmOptions.length > 0 && (
+                      <select
+                        value={selectedGsm}
+                        onChange={(e) => {
+                          setSelectedGsm(e.target.value);
+                          setSelectedWidth('ALL');
+                        }}
+                        className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="ALL">Tất cả định lượng (g/m²)</option>
+                        {gsmOptions.map((g) => (
+                          <option key={g} value={String(g)}>
+                            {g} g/m²
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {isManhCategory && widthOptions.length > 0 && (
+                      <select
+                        value={selectedWidth}
+                        onChange={(e) => setSelectedWidth(e.target.value)}
+                        className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-blue-600"
+                      >
+                        <option value="ALL">Tất cả khổ rộng (cm)</option>
+                        {widthOptions.map((w) => (
+                          <option key={w} value={String(w)}>
+                            Khổ {w} cm
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </>
+                )}
+
+                {(selectedSubGroup !== 'ALL' ||
+                  selectedSection !== 'ALL' ||
+                  selectedGsm !== 'ALL' ||
+                  selectedWidth !== 'ALL') && (
+                  <button
+                    onClick={() => {
+                      setSelectedSubGroup('ALL');
+                      setSelectedSection('ALL');
+                      setSelectedGsm('ALL');
+                      setSelectedWidth('ALL');
+                    }}
+                    className="text-xs text-blue-700 hover:underline px-1.5 py-1 cursor-pointer"
+                  >
+                    Đặt lại bộ lọc
+                  </button>
+                )}
+
+                <div className="ml-auto text-xs text-slate-500">
+                  Hiển thị <strong className="text-slate-800">{filteredItems.length.toLocaleString('vi-VN')}</strong> dòng
+                </div>
               </div>
             </div>
           )}
@@ -499,7 +625,12 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       {searchAllCategories && (
                         <th className="px-3.5 py-2.5 text-left font-semibold">Danh mục</th>
                       )}
-                      <th className="px-3.5 py-2.5 text-left font-semibold">Nhóm / Loại</th>
+                      <th className="px-3.5 py-2.5 text-left font-semibold">
+                        {isGiaCongCategory ? 'Phân loại túi' : 'Nhóm / Loại'}
+                      </th>
+                      {isGiaCongCategory && (
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Mục gia công</th>
+                      )}
                       {isManhCategory && !searchAllCategories ? (
                         <>
                           <th className="px-3.5 py-2.5 text-right font-semibold">Định lượng (g/m²)</th>
@@ -508,7 +639,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       ) : (
                         <>
                           <th className="px-3.5 py-2.5 text-left font-semibold">Tên hạng mục / Công đoạn</th>
-                          <th className="px-3.5 py-2.5 text-left font-semibold">Quy cách</th>
+                          {!isGiaCongCategory && (
+                            <th className="px-3.5 py-2.5 text-left font-semibold">Quy cách</th>
+                          )}
                         </>
                       )}
                       {hasLeaderCol && (
@@ -538,12 +671,31 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             {categoryNameMap[item.category_code] ?? item.category_code}
                           </td>
                         )}
-                        <td className="px-3.5 py-2 text-xs font-medium text-slate-600 whitespace-nowrap">
-                          <div>{item.sub_group}</div>
-                          {item.section && item.section !== item.sub_group && !isManhCategory && (
-                            <div className="text-[11px] text-slate-400 truncate max-w-[180px]">{item.section}</div>
+                        <td className="px-3.5 py-2 text-xs font-medium text-slate-700 whitespace-nowrap">
+                          {isGiaCongCategory ? (
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold">
+                              {item.sub_group}
+                            </span>
+                          ) : (
+                            <>
+                              <div>{item.sub_group}</div>
+                              {item.section && item.section !== item.sub_group && !isManhCategory && (
+                                <div className="text-[11px] text-slate-400 truncate max-w-[180px]">{item.section}</div>
+                              )}
+                            </>
                           )}
                         </td>
+                        {isGiaCongCategory && (
+                          <td className="px-3.5 py-2 text-xs whitespace-nowrap">
+                            {item.section && item.section !== item.sub_group ? (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">
+                                {item.section}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                        )}
                         {isManhCategory && !searchAllCategories ? (
                           <>
                             <td className="px-3.5 py-2 text-right font-mono font-semibold text-slate-800">
@@ -557,13 +709,18 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           <>
                             <td className="px-3.5 py-2 text-slate-900">
                               <div className="font-medium leading-snug">{item.item_name}</div>
+                              {isGiaCongCategory && item.spec && (
+                                <div className="text-[11px] text-slate-500 mt-0.5">Quy cách: {item.spec}</div>
+                              )}
                               {item.note && (
                                 <div className="text-[11px] text-slate-500 mt-0.5">{item.note}</div>
                               )}
                             </td>
-                            <td className="px-3.5 py-2 text-xs text-slate-600 whitespace-nowrap">
-                              {item.spec || '—'}
-                            </td>
+                            {!isGiaCongCategory && (
+                              <td className="px-3.5 py-2 text-xs text-slate-600 whitespace-nowrap">
+                                {item.spec || '—'}
+                              </td>
+                            )}
                           </>
                         )}
                         {hasLeaderCol && (

@@ -1,7 +1,7 @@
 {
   "name": "gia-nvl-khaithua",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "Ứng dụng tra cứu Bảng giá Nguyên Vật Liệu & Gia công - Công ty TNHH Khải Thừa Việt Nam",
   "scripts": {
