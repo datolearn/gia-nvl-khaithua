@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { formatDateVN, formatMoney, removeVietnameseTones } from '@/lib/text';
+import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 
 interface LookupViewProps {
   categories: PriceCategory[];
@@ -104,6 +105,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [showNotes, setShowNotes] = useState(false);
   const [pageSize, setPageSize] = useState(150);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [cartonPreset, setCartonPreset] = useState<CartonPresetInput | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const selectedCategory = useMemo(
@@ -167,6 +169,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
   const isManhCategory = selectedCategory?.group_type === 'manh';
   const isGiaCongCategory = selectedCategory?.group_type === 'gia_cong';
+  const isCartonCategory = selectedCategory?.code === 'thung_carton' && !searchAllCategories;
   const showManhLayout = isManhCategory && !searchAllCategories;
   const showGiaCongLayout = isGiaCongCategory && !searchAllCategories;
 
@@ -365,6 +368,21 @@ export const LookupView: React.FC<LookupViewProps> = ({
     const key = `${item.category_code}|${item.item_key}`;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+  };
+
+  const handleCartonRowSelect = (item: PriceItem) => {
+    const dimMatch = item.spec.match(/([\d.]+)\s*m\s*×\s*([\d.]+)\s*m\s*×\s*([\d.]+)\s*m/i);
+    const pcsMatch = item.item_name.match(/(\d+)\s*pc/i);
+    const priceM2Match = item.note.match(/([\d.,]+)\s*đ\/m²/i);
+    if (dimMatch && pcsMatch) {
+      setCartonPreset({
+        widthM: Number(dimMatch[1]),
+        lengthM: Number(dimMatch[2]),
+        heightM: Number(dimMatch[3]),
+        pcs: Number(pcsMatch[1]),
+        pricePerM2: priceM2Match ? Number(priceM2Match[1].replace(/[.,]/g, '')) : undefined,
+      });
+    }
   };
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
@@ -825,6 +843,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
         </div>
 
+        {/* Interactive Carton 5-layer Calculator */}
+        {isCartonCategory && (
+          <CartonCalculatorPanel defaultPricePerM2={12000} externalPreset={cartonPreset} />
+        )}
+
         {/* Exact Manh PP Result Hero Card */}
         {exactManhHit && (
           <div className="mx-4 mt-3 p-3.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-700 text-white shadow-md flex flex-wrap items-center justify-between gap-4 shrink-0">
@@ -1011,7 +1034,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       return (
                         <tr
                           key={item.id ?? `${rowKey}_${idx}`}
-                          onClick={() => onOpenHistory(item)}
+                          onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : onOpenHistory(item))}
+                          title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
                           className="hover:bg-blue-50/55 transition cursor-pointer group"
                         >
                           {searchAllCategories && (
