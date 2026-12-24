@@ -515,7 +515,7 @@ export const App: React.FC = () => {
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
             <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
           </span>
-          <span className="text-slate-500 font-mono">v1.0.6</span>
+          <span className="text-slate-500 font-mono">v1.0.7</span>
         </div>
       </footer>
     </div>
