@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   HardDrive,
   Award,
+  Sparkles,
+  Coffee,
 } from 'lucide-react';
 import type {
   PriceCategory,
@@ -50,7 +52,7 @@ import {
   getWelcomeWish,
 } from '@/components/AuthorBrandingModals';
 
-const APP_VERSION = 'v1.0.13';
+const APP_VERSION = 'v1.0.14';
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 
@@ -400,10 +402,34 @@ export const App: React.FC = () => {
   };
 
   if (booting) {
+    const bootWish = welcomeWish || getWelcomeWish();
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-600 gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-700" />
-        <div className="text-sm font-semibold">Đang đồng bộ dữ liệu bảng giá Khải Thừa...</div>
+      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden border border-slate-200/80 text-center">
+          <div className="bg-gradient-to-r from-[#1F3864] via-blue-800 to-indigo-700 px-6 py-5 text-white">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3">
+              <Loader2 className="w-6 h-6 animate-spin text-amber-300" />
+            </div>
+            <div className="text-base font-bold">Đang đồng bộ dữ liệu bảng giá Khải Thừa...</div>
+            <div className="text-xs text-blue-100/90 mt-0.5">
+              Vui lòng đợi trong giây lát để cập nhật giá mới nhất
+            </div>
+          </div>
+
+          <div className="p-6 space-y-3">
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200/90 text-left flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-[14px] font-bold text-slate-800 leading-relaxed">{bootWish}</p>
+                <div className="text-[11.5px] text-amber-800 flex items-center gap-1">
+                  <Coffee className="w-3 h-3" />
+                  <span>Lời chúc từ tác giả <strong>Dan</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
       </div>
     );
   }

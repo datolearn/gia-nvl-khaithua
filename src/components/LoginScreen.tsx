@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Lock, User, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, User, Eye, EyeOff, ShieldCheck, AlertCircle, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { loginIdToEmail } from '@/lib/text';
 
@@ -8,12 +8,70 @@ interface LoginScreenProps {
   onSuccess: () => void;
 }
 
+const SAVED_CREDS_KEY = 'gia_nvl_saved_creds_v1';
+
+function encodeCreds(id: string, pw: string): string {
+  const raw = JSON.stringify({ id, pw });
+  const bytes = new TextEncoder().encode(raw);
+  let bin = '';
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  return btoa(bin);
+}
+
+function decodeCreds(encoded: string): { id: string; pw: string } | null {
+  try {
+    const bin = atob(encoded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof parsed?.id === 'string' && typeof parsed?.pw === 'string') {
+      return { id: parsed.id, pw: parsed.pw };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSuccess }) => {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
+  const [hasSavedCreds, setHasSavedCreds] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SAVED_CREDS_KEY);
+      if (saved) {
+        const creds = decodeCreds(saved);
+        if (creds) {
+          setLoginId(creds.id);
+          setPassword(creds.pw);
+          setRememberMe(true);
+          setHasSavedCreds(true);
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const handleClearSaved = () => {
+    try {
+      localStorage.removeItem(SAVED_CREDS_KEY);
+    } catch {
+      // ignore
+    }
+    setLoginId('');
+    setPassword('');
+    setHasSavedCreds(false);
+    setRememberMe(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,6 +92,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
         }
         return;
       }
+
+      try {
+        if (rememberMe) {
+          localStorage.setItem(SAVED_CREDS_KEY, encodeCreds(loginId.trim(), password));
+        } else {
+          localStorage.removeItem(SAVED_CREDS_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
+
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể kết nối máy chủ. Kiểm tra kết nối mạng.');
@@ -100,12 +169,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError, onSucce
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 tabIndex={-1}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <label className="inline-flex items-center gap-2 text-slate-700 font-medium cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500 cursor-pointer"
+              />
+              <span>Nhớ ID & mật khẩu để đăng nhập nhanh</span>
+            </label>
+            {hasSavedCreds && (
+              <button
+                type="button"
+                onClick={handleClearSaved}
+                className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-600 font-medium transition cursor-pointer"
+                title="Xóa thông tin đăng nhập đã lưu trên máy này"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa</span>
+              </button>
+            )}
           </div>
 
           <button
