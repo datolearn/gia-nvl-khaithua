@@ -1,6 +1,6 @@
 [package]
 name = "gia-nvl-khaithua"
-version = "1.0.9"
+version = "1.0.10"
 description = "Ứng dụng tra cứu Bảng giá NVL - Công ty TNHH Khải Thừa Việt Nam"
 authors = ["Công ty TNHH Khải Thừa Việt Nam"]
 edition = "2021"

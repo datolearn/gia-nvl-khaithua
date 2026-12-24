@@ -28,6 +28,7 @@ import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types'
 import { formatDateVN, formatMoney, removeVietnameseTones } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
+import { NvlPhuBoardView } from '@/components/NvlPhuBoardView';
 
 interface LookupViewProps {
   categories: PriceCategory[];
@@ -232,10 +233,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const isManhCategory = selectedCategory?.group_type === 'manh';
   const isGiaCongCategory = selectedCategory?.group_type === 'gia_cong';
   const isNvlPhuCategory = selectedCategory?.group_type === 'nvl_phu';
+  const isNvlPhuBoard =
+    isNvlPhuCategory &&
+    !searchAllCategories &&
+    (selectedCategory?.code === 'nvl_quai' ||
+      selectedCategory?.code === 'nvl_vkd_pe' ||
+      selectedCategory?.code === 'nvl_opp');
   const isCartonCategory = selectedCategory?.code === 'thung_carton' && !searchAllCategories;
   const isShipmentCategory = selectedCategory?.code === 'chi_phi_xnk' && !searchAllCategories;
   const showManhLayout = isManhCategory && !searchAllCategories;
-  const showGiaCongLayout = (isGiaCongCategory || isNvlPhuCategory) && !searchAllCategories;
+  const showGiaCongLayout = isGiaCongCategory && !searchAllCategories;
 
   const sourceItems = useMemo(() => {
     if (searchAllCategories) {
@@ -675,7 +682,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
 
           {/* Cascading Smart Filters */}
-          {!isCartonCategory && !searchAllCategories && sourceItems.length > 0 && (
+          {!isCartonCategory && !isNvlPhuBoard && !searchAllCategories && sourceItems.length > 0 && (
             <div className="space-y-1.5 pt-1 border-t border-slate-100">
               {/* Manh PP Quick Type Pills + gsm/width selects */}
               {showManhLayout && (
@@ -941,12 +948,25 @@ export const LookupView: React.FC<LookupViewProps> = ({
           )}
         </div>
 
-        {/* Scrollable Content Region (unified scroll when calculators are shown so nothing clips on small laptops) */}
+        {/* Scrollable Content Region (unified scroll when calculators or NVL boards are shown) */}
         <div
           className={`flex-1 min-h-0 flex flex-col ${
-            isCartonCategory || isShipmentCategory ? 'overflow-y-auto' : 'overflow-hidden'
+            isCartonCategory || isShipmentCategory || isNvlPhuBoard ? 'overflow-y-auto' : 'overflow-hidden'
           }`}
         >
+
+        {/* Dedicated Matrix / Excel-style Boards for Quai, VKD/PE, and In Màng BOPP */}
+        {isNvlPhuBoard && sourceItems.length > 0 && (
+          <NvlPhuBoardView
+            categoryCode={selectedCategory.code as 'nvl_quai' | 'nvl_vkd_pe' | 'nvl_opp'}
+            items={filteredItems}
+            totalCount={sourceItems.length}
+            notes={currentNotes}
+            version={currentVersion}
+            compact={compact}
+            onOpenHistory={onOpenHistory}
+          />
+        )}
 
         {/* Interactive Carton 5-layer Calculator */}
         {isCartonCategory && (
@@ -1016,7 +1036,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
         )}
 
         {/* Collapsible Surcharge / Rule Notes Box (collapsed by default so pricing table stays above the fold!) */}
-        {!isCartonCategory && currentNotes.length > 0 && (
+        {!isCartonCategory && !isNvlPhuBoard && currentNotes.length > 0 && (
           <div className="mx-4 mt-2.5 bg-amber-50/90 border border-amber-200/90 rounded-xl overflow-hidden shrink-0">
             <button
               onClick={() => setShowNotes((v) => !v)}
@@ -1048,8 +1068,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
           </div>
         )}
 
-        {/* Main Pricing Table (hidden on Carton view — replaced by clean 3/5-layer & packing-labor cards above) */}
-        {!isCartonCategory && (
+        {/* Main Pricing Table (hidden on Carton & NVL Phụ board views) */}
+        {!isCartonCategory && !(isNvlPhuBoard && sourceItems.length > 0) && (
         <div
           className={`p-4 pt-2.5 ${
             isShipmentCategory ? 'shrink-0' : 'flex-1 overflow-auto'
