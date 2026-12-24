@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { computePriceDiff } from '../src/lib/diffEngine';
+import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
+import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { searchItems } from '../src/lib/search';
@@ -24,7 +26,7 @@ const tests: Record<string, () => void> = {
       ['28.700 đ', 28700], ['0', 0], ['', null], ['abc', null], ['-5', null], ['1.2.3', null],
     ];
     for (const [raw, want] of cases) assert.equal(parseAmount(raw), want, raw);
-    for (const n of [28700, 169.5, 1.234, 0.03, 58400]) assert.equal(parseAmount(amountToInput(n)), n);
+    for (const n of [28700, 169.5, 1.234, 0.03, 52100]) assert.equal(parseAmount(amountToInput(n)), n);
   },
 
   'search finds the exact manh spec, in the order typed first'() {
@@ -65,17 +67,42 @@ const tests: Record<string, () => void> = {
     assert.match(diffRows[0].detail ?? '', /50 → 60/);
   },
 
+  'packing labor picks the right tier'() {
+    const base = { label: '', samplePcs: 1, factor: 1 };
+    const tiers: LaborTier[] = [
+      { ...base, id: 'a', maxPcs: 49, workerBase: 100 },
+      { ...base, id: 'b', maxPcs: 200, workerBase: 1000, factor: 1.5 },
+      { ...base, id: 'c', maxPcs: null, workerBase: 300 },
+    ];
+    assert.deepEqual([1, 49, 50, 200, 201, 9999].map((n) => findLaborTier(tiers, n)?.id), ['a', 'a', 'b', 'b', 'c', 'c']);
+    assert.equal(findLaborTier([], 50), null);
+    assert.equal(Math.round(laborCost(tiers[1])), 3300);
+    assert.equal(laborFormula(tiers[1]), '1.000 × 1.5 × 2 × 1.1');
+  },
+
+  'startup deletes the password saved by older builds, keeps the ID'() {
+    const run = (init: Record<string, string>) => {
+      const m = new Map(Object.entries(init));
+      purgeSavedPassword({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } as unknown as Storage);
+      return Object.fromEntries(m);
+    };
+    const old = Buffer.from(JSON.stringify({ id: 'ĐAN_XNK', pw: 'bí mật' })).toString('base64');
+    assert.deepEqual(run({ gia_nvl_saved_creds_v1: old }), { gia_nvl_saved_login_id_v1: 'ĐAN_XNK' });
+    assert.deepEqual(run({ gia_nvl_saved_creds_v1: '%%%' }), {});
+    assert.deepEqual(run({ other: '1' }), { other: '1' });
+  },
+
   'quick edit keeps keys, sections and worker prices'() {
-    const src = item({ item_key: 'NVL|A|B|C|STD', sub_group: 'A', section: 'B', item_name: 'C', worker_price: 10, sell_price: 58400 });
+    const src = item({ item_key: 'NVL|A|B|C|STD', sub_group: 'A', section: 'B', item_name: 'C', worker_price: 10, sell_price: 50000 });
     const opts = { categoryCode: 'nvl', defaultGroup: 'A', effectiveDate: '2026-12-24' };
     const same = quickRowsToItems([itemToQuickRow(src)], opts);
     assert.deepEqual(same.errors, []);
     assert.equal(computePriceDiff(same.items, [src]).summary.unchanged, 1);
     assert.equal(same.items[0].section, 'B');
 
-    const edited = quickRowsToItems([{ ...itemToQuickRow(src), sell_price: '59.400' }], opts);
+    const edited = quickRowsToItems([{ ...itemToQuickRow(src), sell_price: '51.000' }], opts);
     assert.equal(computePriceDiff(edited.items, [src]).summary.increased, 1);
-    assert.equal(edited.items[0].sell_price, 59400);
+    assert.equal(edited.items[0].sell_price, 51000);
 
     assert.equal(quickRowsToItems([{ ...itemToQuickRow(src), sell_price: '58x' }], opts).errors.length, 1);
   },

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatMoney } from '@/lib/text';
 import { parseAmount } from '@/lib/numberInput';
+import { findLaborTier, laborCost, laborFormula, type CartonRates } from '@/lib/cartonRates';
 
 export interface CartonPresetInput {
   widthM: number;
@@ -24,50 +25,14 @@ export interface CartonPresetInput {
 }
 
 interface CartonCalculatorPanelProps {
-  defaultPricePerM2?: number;
+  /** null until the rates have been synced once */
+  rates: CartonRates | null;
+  /** 5-layer price, 0 when unknown */
+  defaultPricePerM2: number;
   externalPreset?: CartonPresetInput | null;
 }
 
-interface LaborTier {
-  id: string;
-  label: string;
-  maxPcs: number;
-  workerBase: number; // Official signed CN price (+5%)
-  multiplierNote: string;
-  cost: number; // Exact Excel formula: workerBase * factor * 2 * 1.1
-}
-
-// Exact tiers from signed "ĐƠN GIÁ BỘ PHẬN ĐÓNG HỘP" (+5%) & Excel sheet "5 lớp " (column K)
-const LABOR_TIERS: LaborTier[] = [
-  { id: 't1', label: '≤ 49 pc/hộp', maxPcs: 49, workerBase: 695, multiplierNote: '695 × 2 × 1.1', cost: 695 * 2 * 1.1 },
-  { id: 't2', label: '50 – 79 pc/hộp', maxPcs: 79, workerBase: 843, multiplierNote: '843 × 2 × 1.1', cost: 843 * 2 * 1.1 },
-  { id: 't3', label: '80 – 99 pc/hộp', maxPcs: 99, workerBase: 1400, multiplierNote: '1.400 × 2 × 1.1', cost: 1400 * 2 * 1.1 },
-  { id: 't4', label: '100 – 199 pc/hộp', maxPcs: 199, workerBase: 1477, multiplierNote: '1.477 × 2 × 1.1', cost: 1477 * 2 * 1.1 },
-  { id: 't5', label: '200 pc/hộp', maxPcs: 200, workerBase: 1643, multiplierNote: '1.643 × 2 × 1.1', cost: 1643 * 2 * 1.1 },
-  { id: 't6', label: '201 – 240 pc/hộp', maxPcs: 240, workerBase: 1643, multiplierNote: '1.643 × 1.5 × 2 × 1.1', cost: 1643 * 1.5 * 2 * 1.1 },
-  { id: 't7', label: '241 – 360 pc/hộp', maxPcs: 360, workerBase: 1643, multiplierNote: '1.643 × 2 × 2 × 1.1', cost: 1643 * 2 * 2 * 1.1 },
-  { id: 't8', label: '> 360 pc/hộp', maxPcs: Infinity, workerBase: 1643, multiplierNote: '1.643 × 3 × 2 × 1.1', cost: 1643 * 3 * 2 * 1.1 },
-];
-
-const SPECIAL_PACKING = [
-  { name: 'Túi giữ nhiệt Coles', qty: '50 pc/hộp', worker: 970, unit: 'đ/hộp' },
-  { name: 'Túi vải không dệt Gấu', qty: '50 pc/hộp', worker: 970, unit: 'đ/hộp' },
-  { name: 'Túi Magic (thả 10 bó)', qty: '10 bó/hộp', worker: 1847, unit: 'đ/hộp' },
-  { name: 'Túi đỏ J&T (20 túi/bó, bọc manh)', qty: 'Theo cái', worker: 158, unit: 'đ/cái' },
-];
-
-// Official reference rates from Bảng tính thùng carton 2.12.26.xlsx (embedded images & sheet "5 lớp ")
-const LAYER_PRICE_3 = 9834;
-const LAYER_PRICE_5 = 12000;
-
 const QUICK_PCS = [12, 25, 50, 80, 100, 150, 200, 240, 360, 500];
-
-function getLaborTier(pcs: number): LaborTier {
-  for (const tier of LABOR_TIERS) {
-    if (pcs <= tier.maxPcs) return tier;
-  }
-  return LABOR_TIERS[LABOR_TIERS.length - 1];
-}
 
 function parseInputNum(val: string): number | null {
   const cleaned = val.replace(',', '.').trim();
@@ -77,7 +42,8 @@ function parseInputNum(val: string): number | null {
 }
 
 export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
-  defaultPricePerM2 = LAYER_PRICE_5,
+  rates,
+  defaultPricePerM2,
   externalPreset,
 }) => {
   const [layerType, setLayerType] = useState<'3' | '5'>('5');
@@ -88,21 +54,23 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
   const [pcsStr, setPcsStr] = useState('50');
 
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [pricePerM2Str, setPricePerM2Str] = useState(String(defaultPricePerM2));
+  const [pricePerM2Str, setPricePerM2Str] = useState(defaultPricePerM2 > 0 ? String(defaultPricePerM2) : '');
   const [vatPctStr, setVatPctStr] = useState('10');
   const [tapeFeeStr, setTapeFeeStr] = useState('10');
   const [manualLaborStr, setManualLaborStr] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const layer3Price = rates?.layer3 ?? 0;
+  const laborTiers = useMemo(() => rates?.laborTiers ?? [], [rates]);
 
   const unitModeRef = React.useRef(unitMode);
   unitModeRef.current = unitMode;
 
   // Keep 5-layer rate synced if Admin updates the Excel sheet later
   React.useEffect(() => {
-    if (layerType === '5' && defaultPricePerM2 > 0) {
-      setPricePerM2Str(String(defaultPricePerM2));
-    }
-  }, [defaultPricePerM2, layerType]);
+    const price = layerType === '3' ? layer3Price : defaultPricePerM2;
+    if (price > 0) setPricePerM2Str(String(price));
+  }, [defaultPricePerM2, layer3Price, layerType]);
 
   React.useEffect(() => {
     if (!externalPreset) return;
@@ -122,7 +90,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
   const selectLayer = (layer: '3' | '5', customPrice?: number) => {
     setLayerType(layer);
-    setPricePerM2Str(String(customPrice ?? (layer === '3' ? LAYER_PRICE_3 : defaultPricePerM2)));
+    setPricePerM2Str(String(customPrice ?? (layer === '3' ? layer3Price : defaultPricePerM2)));
   };
 
   const handleUnitToggle = (nextUnit: 'm' | 'cm') => {
@@ -144,7 +112,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
     const rawL = parseInputNum(lengthStr);
     const rawH = parseInputNum(heightStr);
     const pcs = parseInputNum(pcsStr);
-    const pricePerM2 = (parseAmount(pricePerM2Str) || null) ?? (layerType === '3' ? LAYER_PRICE_3 : defaultPricePerM2);
+    const pricePerM2 = (parseAmount(pricePerM2Str) || null) ?? (layerType === '3' ? layer3Price : defaultPricePerM2);
     const vatPct = Number(vatPctStr.replace(',', '.')) || 0;
     const tapeFee = parseAmount(tapeFeeStr) ?? 0;
     const manualLabor = parseAmount(manualLaborStr) || null;
@@ -162,8 +130,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
     const m2 = ((wM + lM) * 2 + 0.05) * (wM + hM);
     const boxNoVat = m2 * pricePerM2;
     const boxWithVat = boxNoVat * (1 + vatPct / 100);
-    const tier = getLaborTier(pcs);
-    const laborFee = manualLabor !== null ? manualLabor : tier.cost;
+    const tier = findLaborTier(laborTiers, pcs);
+    const laborFee = manualLabor ?? (tier ? laborCost(tier) : null);
+    // Never show a total that silently leaves out the paper or labor price
+    if (laborFee === null || pricePerM2 <= 0) return null;
     const totalBox = boxWithVat + laborFee;
     const packPerBag = totalBox / pcs;
     const totalPerBag = packPerBag + tapeFee;
@@ -187,7 +157,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
       totalPerBag,
       looksLikeCmInMeters: unitMode === 'm' && (rawW > 3 || rawL > 3 || rawH > 3),
     };
-  }, [widthStr, lengthStr, heightStr, pcsStr, unitMode, pricePerM2Str, vatPctStr, tapeFeeStr, manualLaborStr, defaultPricePerM2, layerType]);
+  }, [widthStr, lengthStr, heightStr, pcsStr, unitMode, pricePerM2Str, vatPctStr, tapeFeeStr, manualLaborStr, defaultPricePerM2, layer3Price, laborTiers, layerType]);
 
   const handleReset = () => {
     setLayerType('5');
@@ -196,7 +166,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
     setLengthStr('0.46');
     setHeightStr('0.18');
     setPcsStr('50');
-    setPricePerM2Str(String(defaultPricePerM2));
+    setPricePerM2Str(defaultPricePerM2 > 0 ? String(defaultPricePerM2) : '');
     setVatPctStr('10');
     setTapeFeeStr('10');
     setManualLaborStr('');
@@ -460,7 +430,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       type="number"
                       value={manualLaborStr}
                       onChange={(e) => setManualLaborStr(e.target.value)}
-                      placeholder={result ? String(Math.round(result.tier.cost)) : 'Tự động'}
+                      placeholder={result?.tier ? String(Math.round(laborCost(result.tier))) : 'Tự động'}
                       className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -474,7 +444,11 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
             {!result ? (
               <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs py-6">
                 <Box className="w-7 h-7 mb-1.5 opacity-50" />
-                <span>Nhập đủ Rộng, Dài, Cao và Số pc/thùng để xem kết quả</span>
+                <span className="text-center">
+                  {rates
+                    ? 'Nhập đủ Rộng, Dài, Cao và Số pc/thùng để xem kết quả'
+                    : 'Chưa tải được đơn giá công đóng thùng. Hãy kết nối mạng rồi bấm đồng bộ.'}
+                </span>
               </div>
             ) : (
               <>
@@ -500,8 +474,8 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     </div>
                   </div>
                   <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                    <div className="text-[10.5px] text-slate-500" title={result.tier.multiplierNote}>
-                      Phí CN ({result.isManualLabor ? 'tùy chỉnh' : result.tier.label})
+                    <div className="text-[10.5px] text-slate-500" title={result.tier ? laborFormula(result.tier) : undefined}>
+                      Phí CN ({result.isManualLabor ? 'tùy chỉnh' : result.tier?.label})
                     </div>
                     <div className="font-mono font-bold text-emerald-700 text-sm">
                       {formatMoney(Math.round(result.laborFee))} đ
@@ -573,12 +547,12 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               <div>
                 <div className="text-sm font-bold text-slate-900">Thùng carton 3 lớp</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  Giá mua hiện hành · Tham khảo cũ: 8.360 đ/m²
+                  {rates?.layer3Note}
                 </div>
               </div>
               <div className="text-right shrink-0">
                 <div className="text-lg font-extrabold font-mono text-blue-800">
-                  {formatMoney(LAYER_PRICE_3)}
+                  {formatMoney(layer3Price || null)}
                 </div>
                 <div className="text-[10.5px] text-slate-500">đ/m²</div>
               </div>
@@ -596,7 +570,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               <div>
                 <div className="text-sm font-bold text-slate-900">Thùng carton 5 lớp</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  Đang áp dụng Excel · Mua thực tế: 12.005 đ/m²
+                  {rates?.layer5Note}
                 </div>
               </div>
               <div className="text-right shrink-0">
@@ -607,12 +581,11 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               </div>
             </button>
 
-            <div className="px-3 py-2 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 leading-relaxed">
-              <strong>Mức giá NCC tham khảo thêm:</strong> Thùng 5 lớp loại khác{' '}
-              <span className="font-mono font-semibold">9.500 / 10.500 / 11.100</span> đ/m² · Bên Hoa Nam:{' '}
-              <span className="font-mono font-semibold">12.500</span> đ/m². Băng dính mặc định:{' '}
-              <span className="font-mono font-semibold">10</span> đ/túi.
-            </div>
+            {rates?.supplierNote && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 leading-relaxed">
+                <strong>Mức giá NCC tham khảo thêm:</strong> {rates.supplierNote}
+              </div>
+            )}
           </div>
         </div>
 
@@ -639,14 +612,13 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {LABOR_TIERS.map((tier) => {
-                  const isActive = result && !result.isManualLabor && result.tier.id === tier.id;
+                {laborTiers.map((tier) => {
+                  const isActive = result && !result.isManualLabor && result.tier?.id === tier.id;
                   return (
                     <tr
                       key={tier.id}
                       onClick={() => {
-                        const samplePc = tier.maxPcs === Infinity ? 500 : tier.id === 't1' ? 25 : tier.id === 't2' ? 50 : tier.id === 't3' ? 80 : tier.id === 't4' ? 100 : tier.maxPcs;
-                        setPcsStr(String(samplePc));
+                        setPcsStr(String(tier.samplePcs));
                         setManualLaborStr('');
                       }}
                       title="Bấm để chọn nhanh bậc PC này"
@@ -662,10 +634,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                         {formatMoney(tier.workerBase)} đ
                       </td>
                       <td className="px-3.5 py-2 font-mono text-[11px] text-slate-500">
-                        {tier.multiplierNote}
+                        {laborFormula(tier)}
                       </td>
                       <td className="px-3.5 py-2 text-right font-mono font-bold text-blue-800">
-                        {formatMoney(Math.round(tier.cost))} đ
+                        {formatMoney(Math.round(laborCost(tier)))} đ
                       </td>
                     </tr>
                   );
@@ -680,7 +652,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               Đơn giá đóng hộp đặc biệt (theo bảng ký duyệt)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px]">
-              {SPECIAL_PACKING.map((sp) => (
+              {(rates?.specialPacking ?? []).map((sp) => (
                 <div key={sp.name} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80">
                   <span className="text-slate-700 truncate pr-2">
                     {sp.name} <span className="text-slate-400">({sp.qty})</span>
