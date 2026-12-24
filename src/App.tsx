@@ -52,7 +52,7 @@ import {
   getWelcomeWish,
 } from '@/components/AuthorBrandingModals';
 
-const APP_VERSION = 'v1.0.17';
+const APP_VERSION = 'v1.0.18';
 
 type MainTab = 'lookup' | 'documents' | 'admin';
 

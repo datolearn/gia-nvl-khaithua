@@ -761,63 +761,70 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
               <table className="w-full border-collapse text-[13.5px]">
                 <thead>
                   <tr className="bg-[#1F3864] text-white text-[11px] uppercase tracking-wide">
-                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20">
+                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
                       Thông tin chung
                     </th>
-                    <th colSpan={3} className="px-3 py-2 text-center font-bold border-r border-white/20">
+                    <th colSpan={3} className="px-3 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
                       Giá màng bóng 15 µm (普通亮膜)
                     </th>
-                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20">
-                      Mực màu Đen (黑色)
+                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
+                      Mực màu Đen (黑色油墨)
                     </th>
-                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20">
-                      Mực Hồng / Tím (红/紫)
+                    <th colSpan={2} className="px-3 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
+                      Mực Hồng / Tím (红色或紫色)
                     </th>
-                    <th className="px-2.5 py-2 text-center font-bold border-r border-white/20">
-                      Màng 18µm
+                    <th className="px-2.5 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
+                      Ánh Kim / Bạc
                     </th>
-                    <th className="px-2.5 py-2 text-center font-bold">
-                      Màng mờ
+                    <th className="px-2.5 py-2 text-center font-bold border-r border-white/20 whitespace-nowrap">
+                      Màng mờ 15µm
+                    </th>
+                    <th className="px-2.5 py-2 text-center font-bold whitespace-nowrap">
+                      Màng OPP 18µm
                     </th>
                   </tr>
                   <tr className="bg-[#2F5597] text-white text-[11px]">
-                    <th className="px-2.5 py-2 text-center font-bold w-10">STT</th>
-                    <th className="px-3 py-2 text-left font-bold min-w-[175px]">Số màu / 颜色数量</th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-center font-bold w-10 whitespace-nowrap">STT</th>
+                    <th className="px-3 py-2 text-left font-bold min-w-[180px] whitespace-nowrap">Số màu / 颜色数量</th>
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Tiêu chuẩn
                       <div className="text-[10px] font-normal text-amber-200">(Ko nền trắng)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Phủ ≤20%
                       <div className="text-[10px] font-normal text-emerald-200">(-400 đ)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Phủ 20–50%
                       <div className="text-[10px] font-normal text-emerald-200">(-200 đ)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
-                      Đen &gt;90%
-                      <div className="text-[10px] font-normal text-emerald-200">(-200 đ)</div>
-                    </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Đen 50–90%
                       <div className="text-[10px] font-normal text-emerald-200">(-100 đ)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
-                      Hồng/Tím &gt;50%
-                      <div className="text-[10px] font-normal text-rose-200">(+200 đ)</div>
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
+                      Đen &gt;90%
+                      <div className="text-[10px] font-normal text-emerald-200">(-200 đ)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Hồng/Tím ≤50%
                       <div className="text-[10px] font-normal text-rose-200">(+100 đ)</div>
                     </th>
-                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15">
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
+                      Hồng/Tím &gt;50%
+                      <div className="text-[10px] font-normal text-rose-200">(+200 đ)</div>
+                    </th>
+                    <th className="px-2.5 py-2 text-center font-bold border-l border-white/15 whitespace-nowrap">
+                      Mỗi +10% phủ
+                      <div className="text-[10px] font-normal text-amber-200">(+100 đ/m²)</div>
+                    </th>
+                    <th className="px-2.5 py-2 text-center font-bold border-l border-white/15 whitespace-nowrap">
+                      Phụ phí
+                      <div className="text-[10px] font-normal text-blue-200">(+50 đ/m²)</div>
+                    </th>
+                    <th className="px-2.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Tiêu chuẩn 18µm
                       <div className="text-[10px] font-normal text-blue-200">(=15µm +150)</div>
-                    </th>
-                    <th className="px-2.5 py-2 text-center font-bold border-l border-white/15">
-                      Phụ phí
-                      <div className="text-[10px] font-normal text-blue-200">(đ/m²)</div>
                     </th>
                   </tr>
                 </thead>
@@ -827,7 +834,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                       <td className={`px-2.5 ${cellPy} text-center text-xs font-bold text-slate-500`}>
                         {row.stt}
                       </td>
-                      <td className={`px-3 ${cellPy} font-bold text-slate-900`}>
+                      <td className={`px-3 ${cellPy} font-bold text-slate-900 whitespace-nowrap`}>
                         <div className="flex items-center justify-between gap-2">
                           <span>{row.label}</span>
                           {row.std && (
@@ -845,14 +852,17 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                       {renderOppPriceCell(row.std, 'Tiêu chuẩn 15µm', 'bg-[#FFF9E6]', 'text-slate-900')}
                       {renderOppPriceCell(row.cov20, 'Phủ ≤20%', 'bg-emerald-50/50', 'text-emerald-900')}
                       {renderOppPriceCell(row.cov50, 'Phủ 20–50%', 'bg-emerald-50/50', 'text-emerald-900')}
-                      {renderOppPriceCell(row.blk90, 'Đen >90%', 'bg-slate-50', 'text-slate-800')}
                       {renderOppPriceCell(row.blk50, 'Đen 50–90%', 'bg-slate-50', 'text-slate-800')}
-                      {renderOppPriceCell(row.pinkGt50, 'Hồng/Tím >50%', 'bg-rose-50/50', 'text-rose-900')}
+                      {renderOppPriceCell(row.blk90, 'Đen >90%', 'bg-slate-50', 'text-slate-800')}
                       {renderOppPriceCell(row.pinkLe50, 'Hồng/Tím ≤50%', 'bg-rose-50/50', 'text-rose-900')}
-                      {renderOppPriceCell(row.std, 'Màng 18µm tiêu chuẩn', 'bg-blue-50/60', 'text-blue-900', true)}
+                      {renderOppPriceCell(row.pinkGt50, 'Hồng/Tím >50%', 'bg-rose-50/50', 'text-rose-900')}
+                      <td className={`px-2.5 ${cellPy} text-center text-xs font-semibold text-amber-900 border-l border-slate-200/70 bg-amber-50/40 whitespace-nowrap`}>
+                        +100 – 1.000
+                      </td>
                       <td className={`px-2.5 ${cellPy} text-center font-mono text-xs font-bold text-indigo-800 border-l border-slate-200/70 bg-indigo-50/40 whitespace-nowrap`}>
                         +50
                       </td>
+                      {renderOppPriceCell(row.std, 'Màng 18µm tiêu chuẩn', 'bg-blue-50/60', 'text-blue-900', true)}
                     </tr>
                   ))}
                 </tbody>
