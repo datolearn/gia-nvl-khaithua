@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PriceItem } from '@/types';
-import { formatMoney } from '@/lib/text';
+import { formatMoney, formatPct } from '@/lib/text';
 
 interface ManhMatrixProps {
   /** Rows of a single manh type */
@@ -58,22 +58,32 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
   };
 
   const cellPad = compact ? 'py-1' : 'py-1.5';
+  const selectedItem = selectedKey ? items.find((i) => i.item_key === selectedKey) : undefined;
+  const headTone = (hovered: boolean, picked: boolean, rest: string) =>
+    hovered || picked ? 'bg-blue-700 text-white' : rest;
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 min-w-fit">
-      <table ref={gridRef} className="w-full border-separate border-spacing-0" onMouseLeave={() => setHover(null)}>
+      <table
+        ref={gridRef}
+        className="w-full table-fixed border-separate border-spacing-0"
+        style={{ minWidth: 96 + gsms.length * 74 }}
+        onMouseLeave={() => setHover(null)}>
         <thead>
           <tr>
-            <th className="sticky top-0 left-0 z-30 bg-slate-200 text-slate-700 text-[12px] font-bold px-3 py-2 text-left whitespace-nowrap border-b border-r border-slate-300 rounded-tl-xl">
-              Khổ (cm) ↓ · g/m² →
+            <th className="sticky top-0 left-0 z-30 w-24 bg-slate-200 text-slate-800 px-3 py-1.5 border-b border-r border-slate-300 rounded-tl-xl text-[12.5px] leading-tight font-bold">
+              <div className="text-right">g/m² →</div>
+              <div className="text-left">Khổ cm ↓</div>
             </th>
             {gsms.map((g, c) => (
               <th
                 key={g}
                 scope="col"
-                className={`sticky top-0 z-20 px-2 py-2 text-right text-[15px] font-bold tabular-nums border-b border-slate-300 last:rounded-tr-xl ${
-                  hover?.col === c ? 'bg-blue-700 text-white' : 'bg-blue-100 text-blue-950'
-                }`}
+                className={`sticky top-0 z-20 px-2 py-2 text-right text-[16px] font-bold tabular-nums border-b border-slate-300 last:rounded-tr-xl ${headTone(
+                  hover?.col === c,
+                  selectedItem?.gsm === g,
+                  'bg-blue-100 text-blue-950'
+                )}`}
               >
                 {g}
               </th>
@@ -85,9 +95,11 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
             <tr key={w}>
               <th
                 scope="row"
-                className={`sticky left-0 z-10 px-3 ${cellPad} text-left text-[15px] font-bold tabular-nums border-r border-b border-slate-300 ${
-                  hover?.row === r ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-900'
-                }`}
+                className={`sticky left-0 z-10 px-3 ${cellPad} text-left text-[16px] font-bold tabular-nums border-r border-b border-slate-300 ${headTone(
+                  hover?.row === r,
+                  selectedItem?.width_cm === w,
+                  'bg-slate-100 text-slate-900'
+                )}`}
               >
                 {w}
               </th>
@@ -125,15 +137,15 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
                       onKeyDown={(e) => handleKeyDown(e, r, c)}
                       title={
                         pct !== 0
-                          ? `${pct > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(pct)}% (kỳ trước ${formatMoney(item.prev_sell_price)})`
+                          ? `${pct > 0 ? 'Tăng' : 'Giảm'} ${formatPct(pct)} (kỳ trước ${formatMoney(item.prev_sell_price)})`
                           : undefined
                       }
                       aria-label={`${g} g/m², khổ ${w} cm: ${formatMoney(item.sell_price)} ${item.unit}`}
-                      className={`w-full px-2 ${cellPad} scroll-mt-12 scroll-ml-32 text-right text-[15px] font-semibold tabular-nums whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${tone}`}
+                      className={`w-full flex items-baseline justify-end gap-1 px-2 ${cellPad} scroll-mt-14 scroll-ml-28 text-[16px] font-semibold tabular-nums whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${tone}`}
                     >
                       {pct !== 0 && (
                         <span
-                          className={`mr-1 text-[10px] ${
+                          className={`text-[10px] ${
                             selected ? 'text-white' : pct > 0 ? 'text-rose-600' : 'text-emerald-700'
                           }`}
                         >

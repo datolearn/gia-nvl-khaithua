@@ -12,7 +12,8 @@ import {
 import { X, TrendingUp, TrendingDown, Minus, Loader2, History } from 'lucide-react';
 import type { PriceHistoryPoint, PriceItem } from '@/types';
 import { fetchItemPriceHistory } from '@/lib/dataService';
-import { formatDateVN, formatMoney } from '@/lib/text';
+import { mainPriceLabel, secondaryLabel } from '@/lib/priceText';
+import { formatDateVN, formatMoney, formatPct } from '@/lib/text';
 
 interface PriceHistoryModalProps {
   item: PriceItem | null;
@@ -147,7 +148,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                       <Line
                         type="monotone"
                         dataKey="sell_price"
-                        name="Giá bán"
+                        name={mainPriceLabel(item) || 'Giá bán'}
                         stroke="#1d4ed8"
                         strokeWidth={2.5}
                         dot={{ r: 4, fill: '#1d4ed8' }}
@@ -168,7 +169,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                         <Line
                           type="monotone"
                           dataKey="secondary_price"
-                          name={item.secondary_label || 'Giá phụ'}
+                          name={secondaryLabel(item)}
                           stroke="#d97706"
                           strokeWidth={2}
                           dot={{ r: 3.5 }}
@@ -187,7 +188,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                       <th className="px-4 py-2.5 text-left font-semibold">Ngày hiệu lực</th>
                       <th className="px-4 py-2.5 text-left font-semibold">Phiên bản</th>
                       {hasWorkerPrice && <th className="px-4 py-2.5 text-right font-semibold">Đơn giá CN</th>}
-                      <th className="px-4 py-2.5 text-right font-semibold">Giá bán</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">{mainPriceLabel(item) || 'Giá bán'}</th>
                       <th className="px-4 py-2.5 text-right font-semibold">Biến động kỳ trước</th>
                     </tr>
                   </thead>
@@ -220,12 +221,12 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                               <span className="text-xs text-slate-400">Đợt đầu</span>
                             ) : diffPct > 0 ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full">
-                                <TrendingUp className="w-3 h-3" />+{diffPct}% (+{formatMoney(diffAbs, item.currency)})
+                                <TrendingUp className="w-3 h-3" />{formatPct(diffPct)} (+{formatMoney(diffAbs, item.currency)})
                               </span>
                             ) : diffPct < 0 ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
                                 <TrendingDown className="w-3 h-3" />
-                                {diffPct}% ({formatMoney(diffAbs, item.currency)})
+                                {formatPct(diffPct)} ({formatMoney(diffAbs, item.currency)})
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-xs text-slate-500">

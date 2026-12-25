@@ -5,21 +5,24 @@ import {
   Info,
   LineChart as LineChartIcon,
   AlertTriangle,
-  TrendingUp,
-  TrendingDown,
   Ruler,
   Layers,
   Sparkles,
 } from 'lucide-react';
+import { PriceChange } from '@/components/PriceChange';
 import type { PriceItem, PriceNote, PriceVersion } from '@/types';
+import { findOppNotes, groupOppRows, oppColumnDelta, oppFilm18Delta, surchargeAmounts } from '@/lib/bopp';
+import { isOnlyGradeAB, stampCopy } from '@/lib/priceText';
 import { formatDateVN, formatMoney } from '@/lib/text';
 
 interface NvlPhuBoardViewProps {
   categoryCode: 'nvl_quai' | 'nvl_vkd_pe' | 'nvl_opp';
   items: PriceItem[];
-  totalCount: number;
+  /** Every row of the list, before search filters */
+  allItems: PriceItem[];
   notes: PriceNote[];
   version: PriceVersion | null;
+  isOldVersion: boolean;
   compact?: boolean;
   onOpenHistory: (item: PriceItem) => void;
 }
@@ -71,61 +74,23 @@ function getLdpeBadge(name: string): { label: string; cls: string } | null {
 export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   categoryCode,
   items,
-  totalCount,
+  allItems,
   notes,
   version,
+  isOldVersion,
   compact = false,
   onOpenHistory,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [vkdTab, setVkdTab] = useState<'all' | 'vkd' | 'pe'>('all');
 
-  // Pre-group BOPP rows unconditionally so React Hook order never changes across categories
-  const oppRows = useMemo(() => {
-    if (categoryCode !== 'nvl_opp') return [];
-    const map = new Map<
-      string,
-      {
-        key: string;
-        stt: string;
-        label: string;
-        unit: string;
-        std?: PriceItem;
-        cov20?: PriceItem;
-        cov50?: PriceItem;
-        blk90?: PriceItem;
-        blk50?: PriceItem;
-        pinkGt50?: PriceItem;
-        pinkLe50?: PriceItem;
-      }
-    >();
+  // Hooks run for every category so their order never changes
+  const oppRows = useMemo(() => (categoryCode === 'nvl_opp' ? groupOppRows(items) : []), [categoryCode, items]);
+  const allOppRows = useMemo(() => (categoryCode === 'nvl_opp' ? groupOppRows(allItems) : []), [categoryCode, allItems]);
 
-    for (const it of items) {
-      const key = it.sub_group || it.section || it.item_code;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          stt: String(map.size + 1),
-          label: it.section || it.sub_group || key,
-          unit: it.unit || 'đ/m²',
-        });
-      }
-      const row = map.get(key)!;
-      const specText = `${it.spec} ${it.item_name}`.toLowerCase();
-      if (specText.includes('标准') || specText.includes('tiêu chuẩn')) row.std = it;
-      else if (specText.includes('≤20') || specText.includes('<=20') || specText.includes('≤ 20')) row.cov20 = it;
-      else if (specText.includes('20–50') || specText.includes('20-50') || specText.includes('20% – 50%')) row.cov50 = it;
-      else if ((specText.includes('đen') || specText.includes('黑')) && specText.includes('90') && !specText.includes('50')) row.blk90 = it;
-      else if ((specText.includes('đen') || specText.includes('黑')) && specText.includes('50')) row.blk50 = it;
-      else if ((specText.includes('hồng') || specText.includes('tím') || specText.includes('红') || specText.includes('紫')) && specText.includes('>')) row.pinkGt50 = it;
-      else if ((specText.includes('hồng') || specText.includes('tím') || specText.includes('红') || specText.includes('紫')) && (specText.includes('≤') || specText.includes('<='))) row.pinkLe50 = it;
-    }
-
-    return Array.from(map.values());
-  }, [categoryCode, items]);
-
-  const copyValue = async (id: string, text: string, e?: React.MouseEvent) => {
+  const copyValue = async (id: string, value: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    const text = stampCopy(value, { effectiveDate: version?.effective_date, isOld: isOldVersion });
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -140,24 +105,32 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
     setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1400);
   };
 
-  const renderDelta = (item: PriceItem) => {
-    if (item.price_change_pct === null || item.price_change_pct === 0) return null;
-    const up = item.price_change_pct > 0;
-    return (
-      <span
-        title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)} đ`}
-        className={`inline-flex items-center gap-0.5 text-[10.5px] font-bold px-1.5 py-0.5 rounded-full ml-1.5 ${
-          up ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
-        }`}
-      >
-        {up ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
-        {up ? '+' : ''}
-        {item.price_change_pct}%
-      </span>
-    );
-  };
+  const cellPy = compact ? 'py-1.5' : 'py-2.5';
 
-  const cellPy = compact ? 'py-2' : 'py-2.5';
+  /** A price in the Quai, VKD and PE boards. Pass `change` only on the price that the change belongs to. */
+  const renderPrice = (id: string, price: number | null, label: string, copyText: string, change?: PriceItem) =>
+    price === null ? (
+      <td className={`px-4 ${cellPy} text-right text-[13px] text-slate-500`}>—</td>
+    ) : (
+      <td className="p-0 bg-[#FFF9E6] border-l border-amber-200/60">
+        <button
+          type="button"
+          onClick={(e) => copyValue(id, copyText, e)}
+          title={`Bấm để copy giá ${label}`}
+          className={`w-full px-4 ${cellPy} text-right whitespace-nowrap cursor-pointer hover:bg-amber-200/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600`}
+        >
+          <span className="flex items-center justify-end gap-2">
+            {copiedId === id ? (
+              <Check className="w-4 h-4 text-emerald-700" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-amber-700/70" />
+            )}
+            <span className="text-[17px] leading-tight font-bold tabular-nums text-blue-900">{formatMoney(price)}</span>
+          </span>
+          {change && <PriceChange item={change} className="block" />}
+        </button>
+      </td>
+    );
 
   if (items.length === 0) {
     return (
@@ -197,7 +170,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
             </div>
             <div className="flex items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 font-semibold">
-                {items.length}/{totalCount} màu
+                {items.length}/{allItems.length} màu
               </span>
             </div>
           </div>
@@ -220,9 +193,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                     <tbody className="divide-y divide-slate-200/80">
                       {items.map((item, idx) => {
                         const swatch = getQuaiSwatch(item.item_name);
-                        const isOnlyAB =
-                          item.secondary_price === null &&
-                          (/AB/i.test(item.spec) || /Đen\s*AB/i.test(item.item_name));
+                        const isOnlyAB = isOnlyGradeAB(item);
                         const priceA = isOnlyAB ? null : item.sell_price;
                         const priceAB = isOnlyAB ? item.sell_price : item.secondary_price;
 
@@ -249,56 +220,21 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                 <div className="min-w-0">
                                   <div className="font-bold text-slate-900 leading-snug">
                                     {item.item_name}
-                                    {renderDelta(item)}
                                   </div>
                                   {item.note && (
-                                    <div className="text-[11px] text-slate-500 mt-0.5">{item.note}</div>
+                                    <div className="text-[12.5px] text-slate-600 mt-0.5">{item.note}</div>
                                   )}
                                 </div>
                               </div>
                             </td>
-                            <td
-                              onClick={(e) =>
-                                priceA !== null &&
-                                copyValue(idA, `${item.item_name} — Loại A: ${formatMoney(priceA)} đ/kg`, e)
-                              }
-                              title={priceA !== null ? 'Bấm để copy giá Loại A' : undefined}
-                              className={`px-4 ${cellPy} text-right font-mono text-[15px] font-bold whitespace-nowrap transition ${
-                                priceA !== null
-                                  ? 'bg-[#FFF9E6] text-slate-900 hover:bg-amber-200/70 cursor-pointer'
-                                  : 'bg-slate-50/60 text-slate-300'
-                              }`}
-                            >
-                              {priceA !== null ? (
-                                <span className="inline-flex items-center justify-end gap-1.5">
-                                  {copiedId === idA && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                                  {formatMoney(priceA)}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                            <td
-                              onClick={(e) =>
-                                priceAB !== null &&
-                                copyValue(idAB, `${item.item_name} — Loại AB: ${formatMoney(priceAB)} đ/kg`, e)
-                              }
-                              title={priceAB !== null ? 'Bấm để copy giá Loại AB' : undefined}
-                              className={`px-4 ${cellPy} text-right font-mono text-[15px] font-bold whitespace-nowrap transition border-l border-amber-200/50 ${
-                                priceAB !== null
-                                  ? 'bg-[#FFF9E6] text-blue-900 hover:bg-amber-200/70 cursor-pointer'
-                                  : 'bg-slate-50/60 text-slate-300'
-                              }`}
-                            >
-                              {priceAB !== null ? (
-                                <span className="inline-flex items-center justify-end gap-1.5">
-                                  {copiedId === idAB && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                                  {formatMoney(priceAB)}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
+                            {renderPrice(idA, priceA, 'Loại A', `${item.item_name} — Loại A: ${formatMoney(priceA)} đ/kg`, item)}
+                            {renderPrice(
+                              idAB,
+                              priceAB,
+                              'Loại AB',
+                              `${item.item_name} — Loại AB: ${formatMoney(priceAB)} đ/kg`,
+                              isOnlyAB ? item : undefined
+                            )}
                             <td className={`px-2.5 ${cellPy} text-center whitespace-nowrap`}>
                               <div className="inline-flex items-center gap-0.5">
                                 <button
@@ -436,7 +372,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
         <div className={`px-4 py-2.5 border-b border-slate-200 flex items-center justify-between ${accentColor}`}>
           <div>
             <div className="text-sm font-bold text-[#1F3864]">{title}</div>
-            <div className="text-[11px] text-slate-600">{subtitle}</div>
+            <div className="text-[12px] text-slate-600">{subtitle}</div>
           </div>
           <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-white/80 text-slate-700 border border-slate-200">
             {rows.length} mã
@@ -468,39 +404,10 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-[13.5px]">
                           {code}
                         </span>
-                        {renderDelta(item)}
                       </span>
                     </td>
-                    <td
-                      onClick={(e) =>
-                        item.sell_price !== null &&
-                        copyValue(idBlk, `VKD ${code} — Màu đen: ${formatMoney(item.sell_price)} đ/kg`, e)
-                      }
-                      title="Bấm để copy giá Màu đen"
-                      className={`px-3.5 ${cellPy} text-right font-mono text-[15px] font-bold bg-[#FFF9E6] text-slate-900 hover:bg-amber-200/70 cursor-pointer transition whitespace-nowrap`}
-                    >
-                      <span className="inline-flex items-center justify-end gap-1">
-                        {copiedId === idBlk && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                        {formatMoney(item.sell_price)}
-                      </span>
-                    </td>
-                    <td
-                      onClick={(e) =>
-                        item.secondary_price !== null &&
-                        copyValue(idWht, `VKD ${code} — Màu trắng: ${formatMoney(item.secondary_price)} đ/kg`, e)
-                      }
-                      title="Bấm để copy giá Màu trắng"
-                      className={`px-3.5 ${cellPy} text-right font-mono text-[15px] font-bold bg-[#FFF9E6] text-blue-900 hover:bg-amber-200/70 cursor-pointer transition border-l border-amber-200/50 whitespace-nowrap`}
-                    >
-                      {item.secondary_price !== null ? (
-                        <span className="inline-flex items-center justify-end gap-1">
-                          {copiedId === idWht && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                          {formatMoney(item.secondary_price)}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
+                    {renderPrice(idBlk, item.sell_price, 'Màu đen', `VKD ${code} — Màu đen: ${formatMoney(item.sell_price)} đ/kg`, item)}
+                    {renderPrice(idWht, item.secondary_price, 'Màu trắng', `VKD ${code} — Màu trắng: ${formatMoney(item.secondary_price)} đ/kg`)}
                     <td className={`px-2 ${cellPy} text-center`}>
                       <button
                         type="button"
@@ -619,7 +526,6 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                             </td>
                             <td className={`px-4 ${cellPy} font-bold text-slate-900`}>
                               {item.item_name}
-                              {renderDelta(item)}
                             </td>
                             <td className={`px-4 ${cellPy}`}>
                               {badge ? (
@@ -630,19 +536,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                 <span className="text-xs text-slate-400">—</span>
                               )}
                             </td>
-                            <td
-                              onClick={(e) =>
-                                item.sell_price !== null &&
-                                copyValue(idPe, `${item.item_name}: ${formatMoney(item.sell_price)} đ/kg (Không VAT)`, e)
-                              }
-                              title="Bấm để copy giá Bóng PE"
-                              className={`px-4 ${cellPy} text-right font-mono text-[15.5px] font-bold bg-[#FFF9E6] text-slate-900 hover:bg-amber-200/70 cursor-pointer transition whitespace-nowrap`}
-                            >
-                              <span className="inline-flex items-center justify-end gap-1.5">
-                                {copiedId === idPe && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                                {formatMoney(item.sell_price)}
-                              </span>
-                            </td>
+                            {renderPrice(idPe, item.sell_price, 'Bóng PE', `${item.item_name}: ${formatMoney(item.sell_price)} đ/kg (Không VAT)`, item)}
                             <td className={`px-3 ${cellPy} text-center whitespace-nowrap`}>
                               <div className="inline-flex items-center gap-0.5">
                                 <button
@@ -709,8 +603,36 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   // =========================================================================
   // 3. BẢNG GIÁ GIA CÔNG IN MÀNG BOPP (印OPP膜加工单价表) — 4-ROW MATRIX!
   // =========================================================================
-  const oppMetaNote = notes.find((n) => /Giá màng trắng|51\.500|13\.5/i.test(n.note_text));
-  const oppRuleNotes = notes.filter((n) => n !== oppMetaNote);
+  const oppNotes = findOppNotes(notes);
+  const chips = [
+    {
+      title: 'Mực ánh Kim / ánh Bạc (金色/银色)',
+      icon: <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />,
+      cls: 'bg-amber-50 border-amber-200/90 text-amber-950',
+      notes: [oppNotes.metallic],
+    },
+    {
+      title: 'In nền trắng nhiều (打白底)',
+      icon: <Layers className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />,
+      cls: 'bg-blue-50 border-blue-200/90 text-blue-950',
+      notes: [oppNotes.whiteBase],
+    },
+    {
+      title: 'Màng khách cấp & Màng mờ / 18µm',
+      icon: <Info className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />,
+      cls: 'bg-slate-100 border-slate-200 text-slate-900',
+      notes: [oppNotes.customerFilm, oppNotes.matte],
+    },
+  ]
+    .map((c) => ({ ...c, notes: [...new Set(c.notes)].filter((n): n is PriceNote => n !== undefined) }))
+    .filter((c) => c.notes.length > 0);
+  const shownNotes = new Set([oppNotes.header, ...chips.flatMap((c) => c.notes)]);
+  const oppRuleNotes = notes.filter((n) => !shownNotes.has(n));
+
+  // These two have no price rows of their own, only a sentence in the notes
+  const metallic = surchargeAmounts(oppNotes.metallic, /ánh\s*kim|ánh\s*bạc|金色|银色/i);
+  const matte = surchargeAmounts(oppNotes.matte, /màng mờ/i)[0];
+  const metallicRange = metallic.length > 1 ? `+${metallic[0]} – ${metallic[1]}` : metallic[0] ? `+${metallic[0]}` : '—';
 
   const renderOppPriceCell = (
     item: PriceItem | undefined,
@@ -728,7 +650,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
       <td
         onClick={(e) => copyValue(cid, `In OPP ${item.sub_group} (${colLabel}): ${formatMoney(val)} đ/m²`, e)}
         title={`Bấm để copy: ${item.sub_group} — ${colLabel}`}
-        className={`px-1.5 ${cellPy} text-right font-mono text-[14px] font-bold border-l border-slate-200/70 cursor-pointer hover:brightness-95 transition whitespace-nowrap ${bgCls} ${textCls}`}
+        className={`px-1.5 ${cellPy} text-right font-mono text-[15.5px] font-bold border-l border-slate-200/70 cursor-pointer hover:brightness-95 transition whitespace-nowrap ${bgCls} ${textCls}`}
       >
         <span className="inline-flex items-center justify-end gap-1">
           {copiedId === cid && <Check className="w-3 h-3 text-emerald-600" />}
@@ -748,7 +670,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
               BẢNG GIÁ GIA CÔNG IN MÀNG BOPP — 印OPP膜加工单价表 (MIỀN BẮC)
             </h3>
             <p className="text-xs text-blue-100/90 mt-0.5">
-              {oppMetaNote?.note_text || 'Đơn vị: VNĐ/m²'}
+              {oppNotes.header?.note_text || 'Đơn vị: VNĐ/m²'}
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 text-xs font-semibold">
@@ -762,7 +684,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13.5px]">
                 <thead>
-                  <tr className="bg-[#1F3864] text-white text-[11px]">
+                  <tr className="bg-[#1F3864] text-white text-[12px]">
                     <th colSpan={2} className="px-1.5 py-2 text-center font-bold border-r border-white/20">
                       Thông tin chung
                     </th>
@@ -785,48 +707,48 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                       Màng OPP 18µm
                     </th>
                   </tr>
-                  <tr className="bg-[#2F5597] text-white text-[11px]">
+                  <tr className="bg-[#2F5597] text-white text-[12px]">
                     <th className="px-1.5 py-2 text-center font-bold w-10 whitespace-nowrap">STT</th>
                     <th className="px-2 py-2 text-left font-bold min-w-[130px] whitespace-nowrap">Số màu / 颜色数量</th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Tiêu chuẩn
-                      <div className="text-[10px] font-normal text-amber-200">(Ko nền trắng)</div>
+                      <div className="text-[12px] font-normal text-amber-200">(Ko nền trắng)</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Phủ ≤20%
-                      <div className="text-[10px] font-normal text-emerald-200">(-400 đ)</div>
+                      <div className="text-[12px] font-normal text-emerald-200">{oppColumnDelta(allOppRows, 'cov20')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Phủ 20–50%
-                      <div className="text-[10px] font-normal text-emerald-200">(-200 đ)</div>
+                      <div className="text-[12px] font-normal text-emerald-200">{oppColumnDelta(allOppRows, 'cov50')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Đen 50–90%
-                      <div className="text-[10px] font-normal text-emerald-200">(-100 đ)</div>
+                      <div className="text-[12px] font-normal text-emerald-200">{oppColumnDelta(allOppRows, 'blk50')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Đen &gt;90%
-                      <div className="text-[10px] font-normal text-emerald-200">(-200 đ)</div>
+                      <div className="text-[12px] font-normal text-emerald-200">{oppColumnDelta(allOppRows, 'blk90')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Hồng/Tím ≤50%
-                      <div className="text-[10px] font-normal text-rose-200">(+100 đ)</div>
+                      <div className="text-[12px] font-normal text-rose-200">{oppColumnDelta(allOppRows, 'pinkLe50')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Hồng/Tím &gt;50%
-                      <div className="text-[10px] font-normal text-rose-200">(+200 đ)</div>
+                      <div className="text-[12px] font-normal text-rose-200">{oppColumnDelta(allOppRows, 'pinkGt50')}</div>
                     </th>
                     <th className="px-1.5 py-2 text-center font-bold border-l border-white/15 whitespace-nowrap">
                       Mỗi +10% phủ
-                      <div className="text-[10px] font-normal text-amber-200">(+100 đ/m²)</div>
+                      <div className="text-[12px] font-normal text-amber-200">{metallic[0] ? `(+${metallic[0]} đ/m²)` : '(xem ghi chú)'}</div>
                     </th>
                     <th className="px-1.5 py-2 text-center font-bold border-l border-white/15 whitespace-nowrap">
                       Phụ phí
-                      <div className="text-[10px] font-normal text-blue-200">(+50 đ/m²)</div>
+                      <div className="text-[12px] font-normal text-blue-200">{matte ? `(+${matte} đ/m²)` : '(xem ghi chú)'}</div>
                     </th>
                     <th className="px-1.5 py-2 text-right font-bold border-l border-white/15 whitespace-nowrap">
                       Tiêu chuẩn 18µm
-                      <div className="text-[10px] font-normal text-blue-200">(=15µm +150)</div>
+                      <div className="text-[12px] font-normal text-blue-200">{oppFilm18Delta(allOppRows)}</div>
                     </th>
                   </tr>
                 </thead>
@@ -839,10 +761,10 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                       <td className={`px-2 ${cellPy} font-bold text-slate-900 whitespace-nowrap`}>
                         <div className="flex items-center justify-between gap-2">
                           <span>{row.label}</span>
-                          {row.std && (
+                          {row.cells.std && (
                             <button
                               type="button"
-                              onClick={() => onOpenHistory(row.std!)}
+                              onClick={() => onOpenHistory(row.cells.std!)}
                               className="p-1 rounded text-slate-400 hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer shrink-0"
                               title="Biểu đồ lịch sử giá tiêu chuẩn"
                             >
@@ -851,20 +773,20 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                           )}
                         </div>
                       </td>
-                      {renderOppPriceCell(row.std, 'Tiêu chuẩn 15µm', 'bg-[#FFF9E6]', 'text-slate-900')}
-                      {renderOppPriceCell(row.cov20, 'Phủ ≤20%', 'bg-emerald-50/50', 'text-emerald-900')}
-                      {renderOppPriceCell(row.cov50, 'Phủ 20–50%', 'bg-emerald-50/50', 'text-emerald-900')}
-                      {renderOppPriceCell(row.blk50, 'Đen 50–90%', 'bg-slate-50', 'text-slate-800')}
-                      {renderOppPriceCell(row.blk90, 'Đen >90%', 'bg-slate-50', 'text-slate-800')}
-                      {renderOppPriceCell(row.pinkLe50, 'Hồng/Tím ≤50%', 'bg-rose-50/50', 'text-rose-900')}
-                      {renderOppPriceCell(row.pinkGt50, 'Hồng/Tím >50%', 'bg-rose-50/50', 'text-rose-900')}
+                      {renderOppPriceCell(row.cells.std, 'Tiêu chuẩn 15µm', 'bg-[#FFF9E6]', 'text-slate-900')}
+                      {renderOppPriceCell(row.cells.cov20, 'Phủ ≤20%', 'bg-emerald-50/50', 'text-emerald-900')}
+                      {renderOppPriceCell(row.cells.cov50, 'Phủ 20–50%', 'bg-emerald-50/50', 'text-emerald-900')}
+                      {renderOppPriceCell(row.cells.blk50, 'Đen 50–90%', 'bg-slate-50', 'text-slate-800')}
+                      {renderOppPriceCell(row.cells.blk90, 'Đen >90%', 'bg-slate-50', 'text-slate-800')}
+                      {renderOppPriceCell(row.cells.pinkLe50, 'Hồng/Tím ≤50%', 'bg-rose-50/50', 'text-rose-900')}
+                      {renderOppPriceCell(row.cells.pinkGt50, 'Hồng/Tím >50%', 'bg-rose-50/50', 'text-rose-900')}
                       <td className={`px-1.5 ${cellPy} text-center text-xs font-semibold text-amber-900 border-l border-slate-200/70 bg-amber-50/40 whitespace-nowrap`}>
-                        +100 – 1.000
+                        {metallicRange}
                       </td>
                       <td className={`px-1.5 ${cellPy} text-center font-mono text-xs font-bold text-indigo-800 border-l border-slate-200/70 bg-indigo-50/40 whitespace-nowrap`}>
-                        +50
+                        {matte ? `+${matte}` : '—'}
                       </td>
-                      {renderOppPriceCell(row.std, 'Màng 18µm tiêu chuẩn', 'bg-blue-50/60', 'text-blue-900', true)}
+                      {renderOppPriceCell(row.cells.std, 'Màng 18µm tiêu chuẩn', 'bg-blue-50/60', 'text-blue-900', true)}
                     </tr>
                   ))}
                 </tbody>
@@ -872,30 +794,22 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
             </div>
           </div>
 
-          {/* Quick Surcharge Summary Chips */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/90 flex items-start gap-2">
-              <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-bold text-amber-950">Mực ánh Kim / ánh Bạc (金色/银色)</div>
-                <div className="text-amber-900/90 mt-0.5">Mỗi +10% diện tích phủ mực: <strong>+100 đ/m²</strong> (tối đa +1.000 đ/m²)</div>
-              </div>
+          {/* Surcharges without price rows: the wording comes from the notes of the price list */}
+          {chips.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              {chips.map((c) => (
+                <div key={c.title} className={`p-3 rounded-xl border flex items-start gap-2 ${c.cls}`}>
+                  {c.icon}
+                  <div>
+                    <div className="font-bold">{c.title}</div>
+                    {c.notes.map((n, i) => (
+                      <div key={n.id ?? i} className="mt-0.5 leading-relaxed">{n.note_text}</div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200/90 flex items-start gap-2">
-              <Layers className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-bold text-blue-950">In nền trắng nhiều (打白底)</div>
-                <div className="text-blue-900/90 mt-0.5">Túi ghép màng VKD / yêu cầu nền trắng: <strong>+180 đ/m²</strong></div>
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-2">
-              <Info className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-bold text-slate-900">Màng khách cấp & Màng mờ / 18µm</div>
-                <div className="text-slate-700 mt-0.5">Hao tổn màng KH cấp: <strong>1%</strong> · Màng mờ <strong>+50 đ</strong> · Màng 18µm <strong>+150 đ</strong></div>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Full Notes Card */}
           {oppRuleNotes.length > 0 && (

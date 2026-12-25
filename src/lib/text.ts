@@ -64,6 +64,11 @@ export function formatMoney(
   }).format(val);
 }
 
+/** Signed, with a decimal comma: "2.5%" beside "20.500" would read as thousands. */
+export function formatPct(pct: number): string {
+  return `${pct > 0 ? '+' : ''}${formatMoney(pct)}%`;
+}
+
 export function formatDateVN(isoDate: string | null | undefined): string {
   if (!isoDate) return '—';
   const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);

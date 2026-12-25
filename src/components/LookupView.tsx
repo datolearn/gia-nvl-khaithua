@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Grid3x3,
@@ -6,8 +6,6 @@ import {
   List,
   Loader2,
   Search,
-  TrendingUp,
-  TrendingDown,
   LineChart as LineChartIcon,
   Info,
   SlidersHorizontal,
@@ -20,9 +18,6 @@ import {
   Check,
   PanelLeftClose,
   PanelLeftOpen,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   AlignJustify,
   Sparkles,
   Scissors,
@@ -31,12 +26,15 @@ import {
 } from 'lucide-react';
 import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { ManhMatrix } from '@/components/ManhMatrix';
+import { commonUnit, groupPath } from '@/lib/priceGroups';
 import { searchItems } from '@/lib/search';
 import { addRecentItem, loadManhView, loadRecentItems, saveManhView, type ManhView } from '@/lib/viewPrefs';
-import { formatDateVN, formatMoney } from '@/lib/text';
+import { formatCopyText, formatWorkerCopyText, type CopyContext } from '@/lib/priceText';
+import { formatDateVN, formatMoney, formatPct } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
 import type { CartonRates } from '@/lib/cartonRates';
+import { PriceList, type SortDir, type SortField } from '@/components/PriceList';
 import { NvlPhuBoardView } from '@/components/NvlPhuBoardView';
 
 interface LookupViewProps {
@@ -120,21 +118,6 @@ const QUICK_HINTS: Record<string, string[]> = {
   chi_phi_xnk: ['AWB', 'THC', 'CFS', 'Handling'],
 };
 
-type SortField = 'default' | 'gsm' | 'width_cm' | 'worker_price' | 'sell_price' | 'price_change_pct';
-type SortDir = 'asc' | 'desc';
-
-function formatCopyText(item: PriceItem): string {
-  const parts: string[] = [];
-  if (item.sub_group) parts.push(`[${item.sub_group}]`);
-  if (item.section && item.section !== item.sub_group && !item.gsm) parts.push(`(${item.section})`);
-  parts.push(item.item_name);
-  if (item.spec && !item.gsm) parts.push(`— ${item.spec}`);
-  const prices: string[] = [];
-  if (item.worker_price !== null) prices.push(`CN: ${formatMoney(item.worker_price, item.currency)}`);
-  if (item.sell_price !== null) prices.push(`Bán: ${formatMoney(item.sell_price, item.currency)} ${item.unit}`);
-  return `${parts.join(' ')} | ${prices.join(' · ')}`;
-}
-
 /** "Trắng XA (白 XA)" -> "XA", but keep "NB (50<60g)" since three types share the name NB. */
 function shortManhLabel(name: string): string {
   return name
@@ -155,7 +138,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
   onOpenHistory,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [compact, setCompact] = useState(false);
+  // A laptop screen starts in the denser layout, otherwise only a handful of prices fit
+  const [compact, setCompact] = useState(() => window.innerHeight < 760);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredQuery = useDeferredValue(searchQuery);
   const [searchAllCategories, setSearchAllCategories] = useState(false);
@@ -442,14 +426,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return { min, max, unit, currency: filteredItems[0]?.currency ?? 'VND' };
   }, [filteredItems]);
 
-  const hasWorkerCol = useMemo(() => filteredItems.some((i) => i.worker_price !== null), [filteredItems]);
-  const hasLeaderCol = useMemo(() => filteredItems.some((i) => i.leader_price !== null), [filteredItems]);
-  const hasSecondaryCol = useMemo(() => filteredItems.some((i) => i.secondary_price !== null), [filteredItems]);
-  const hasChangeCol = useMemo(
-    () => filteredItems.some((i) => i.price_change_pct !== null && i.price_change_pct !== 0),
-    [filteredItems]
-  );
-
   const exactManhHit = !showManhLayout
     ? null
     : searchResult.exact ??
@@ -501,6 +477,13 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return m;
   }, [categories]);
 
+  const pathOf = useCallback(
+    (item: PriceItem) =>
+      groupPath(item, searchAllCategories ? categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code : null, item.gsm === null),
+    [searchAllCategories, categoryNameMap]
+  );
+  const listUnit = useMemo(() => commonUnit(sourceItems), [sourceItems]);
+
   const hasActiveFilters =
     selectedSubGroup !== 'ALL' ||
     selectedSection !== 'ALL' ||
@@ -529,15 +512,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
       setSortField('default');
       setSortDir('asc');
     }
-  };
-
-  const renderSortIcon = (field: SortField) => {
-    if (sortField !== field) return <ArrowUpDown className="w-3 h-3 opacity-35 inline ml-1" />;
-    return sortDir === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-blue-700 inline ml-1" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-blue-700 inline ml-1" />
-    );
   };
 
   const rememberItem = (item: PriceItem) =>
@@ -578,10 +552,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
     }
   };
 
-  const handleCopyItem = async (item: PriceItem, e?: React.MouseEvent) => {
+  const copyContextOf = (item: PriceItem): CopyContext => {
+    if (!searchAllCategories) return { effectiveDate: currentVersion?.effective_date, isOld: isOldVersion };
+    const activeId = categories.find((c) => c.code === item.category_code)?.active_version_id;
+    return { effectiveDate: versions.find((v) => v.id === activeId)?.effective_date };
+  };
+
+  const handleCopyItem = async (item: PriceItem, e?: React.MouseEvent, price: 'sell' | 'worker' = 'sell') => {
     e?.stopPropagation();
     rememberItem(item);
-    const txt = formatCopyText(item);
+    const txt = price === 'worker' ? formatWorkerCopyText(item, copyContextOf(item)) : formatCopyText(item, copyContextOf(item));
     try {
       await navigator.clipboard.writeText(txt);
     } catch {
@@ -592,7 +572,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       document.execCommand('copy');
       ta.remove();
     }
-    const key = `${item.category_code}|${item.item_key}`;
+    const key = `${item.category_code}|${item.item_key}${price === 'worker' ? '|cn' : ''}`;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
   };
@@ -626,9 +606,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
   }, [isCartonCategory, sourceItems, cartonRates]);
 
   const hints = QUICK_HINTS[selectedCategory?.code ?? ''] ?? [];
-  const rowPad = compact ? 'py-2 px-2.5' : 'py-2.5 px-3';
-  const numPad = compact ? 'py-2 px-2' : 'py-2.5 px-2.5';
-
   return (
     <div className="flex h-full overflow-hidden">
       {/* Colorful Collapsible Left Category Rail */}
@@ -723,8 +700,19 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 <h2 className="text-lg font-bold text-slate-900 truncate leading-tight">
                   {searchAllCategories ? 'Tìm kiếm toàn bộ bảng giá công ty' : selectedCategory?.name}
                 </h2>
-                {!searchAllCategories && selectedCategory?.description && (
-                  <p className="text-xs text-slate-500 truncate mt-0.5">{selectedCategory.description}</p>
+                {!searchAllCategories && currentVersion && (
+                  <p className="text-[13px] text-slate-700 mt-0.5">
+                    {isOldVersion ? 'Giá cũ, từ ' : 'Giá áp dụng từ '}
+                    <strong className={isOldVersion ? 'text-rose-700' : 'text-slate-900'}>
+                      {formatDateVN(currentVersion.effective_date)}
+                    </strong>
+                    {listUnit && !isCartonCategory && (
+                      <>
+                        {' · Đơn vị '}
+                        <strong className="text-slate-900">{listUnit}</strong>
+                      </>
+                    )}
+                  </p>
                 )}
               </div>
             </div>
@@ -810,7 +798,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
           {/* Quick Search Chips when query is empty */}
           {!isCartonCategory && !searchAllCategories && (hints.length > 0 || recentRows.length > 0) && sourceItems.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 h-[26px] overflow-hidden">
+            <div
+              className={`flex flex-wrap items-center gap-1.5 h-[26px] overflow-hidden ${
+                recentRows.length > 0 && !isNvlPhuBoard ? '' : '[@media(max-height:760px)]:hidden'
+              }`}
+            >
               {recentRows.length > 0 && !isNvlPhuBoard && (
                 <>
                   <span className="inline-flex items-center gap-1 text-[12px] text-slate-600 font-semibold mr-0.5">
@@ -1286,9 +1278,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
           <NvlPhuBoardView
             categoryCode={selectedCategory.code as 'nvl_quai' | 'nvl_vkd_pe' | 'nvl_opp'}
             items={filteredItems}
-            totalCount={sourceItems.length}
+            allItems={sourceItems}
             notes={currentNotes}
             version={currentVersion}
+            isOldVersion={isOldVersion}
             compact={compact}
             onOpenHistory={onOpenHistory}
           />
@@ -1296,47 +1289,55 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
         {/* Interactive Carton 5-layer Calculator */}
         {isCartonCategory && (
-          <CartonCalculatorPanel rates={cartonRates} defaultPricePerM2={cartonDefaultPricePerM2} externalPreset={cartonPreset} />
+          <CartonCalculatorPanel
+            rates={cartonRates}
+            defaultPricePerM2={cartonDefaultPricePerM2}
+            externalPreset={cartonPreset}
+            copyContext={{ effectiveDate: currentVersion?.effective_date, isOld: isOldVersion }}
+          />
         )}
 
         {/* Interactive LCL & Air Shipment Calculator */}
         {isShipmentCategory && (
-          <ShipmentCalculatorPanel items={sourceItems} />
+          <ShipmentCalculatorPanel
+            items={sourceItems}
+            copyContext={{ effectiveDate: currentVersion?.effective_date, isOld: isOldVersion }}
+          />
         )}
 
         {/* Exact Manh PP Result Hero Card */}
         {heroItem && (
-          <div className="mx-4 mt-3 px-3.5 py-2.5 min-h-[68px] rounded-xl bg-gradient-to-r from-blue-700 to-indigo-700 text-white shadow-md flex flex-wrap items-center justify-between gap-4 shrink-0">
+          <div className="mx-4 mt-2.5 px-4 py-2 min-h-[62px] rounded-xl bg-blue-800 text-white flex flex-wrap items-center justify-between gap-x-4 gap-y-2 shrink-0">
             <div>
-              <div className="text-[12.5px] text-blue-100 font-medium">
-                {pickedItem ? 'Đang chọn' : 'Kết quả chính xác'} · {heroItem.sub_group}
+              <div className="text-[13px] text-blue-100">
+                {pickedItem ? 'Đang chọn' : 'Kết quả đúng quy cách'}
                 {heroItem.sheet_effective_date && ` · Áp dụng ${formatDateVN(heroItem.sheet_effective_date)}`}
               </div>
-              <div className="text-base font-bold mt-0.5">
-                Định lượng {heroItem.gsm} g/m² × Khổ rộng {heroItem.width_cm} cm
+              <div className="text-[17px] font-bold leading-snug">
+                {shortManhLabel(heroItem.sub_group)} · {heroItem.gsm} g/m² · khổ {heroItem.width_cm} cm
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="text-right">
-                <div className="text-2xl font-extrabold font-mono tracking-tight">
-                  {formatMoney(heroItem.sell_price, heroItem.currency)}{' '}
-                  <span className="text-xs font-medium">{heroItem.unit}</span>
-                </div>
-                {heroItem.price_change_pct !== null && heroItem.price_change_pct !== 0 && (
-                  <div className="text-[12px] font-semibold text-amber-200 mt-0.5">
-                    {heroItem.price_change_pct > 0 ? '▲' : '▼'} {heroItem.price_change_pct > 0 ? '+' : ''}
-                    {heroItem.price_change_pct}% so với kỳ trước ({formatMoney(heroItem.prev_sell_price)}đ)
+            <div className="flex items-center gap-5">
+              {heroItem.price_change_pct !== null && heroItem.price_change_pct !== 0 && (
+                <div className="text-right text-[13px] leading-snug text-blue-100 tabular-nums">
+                  <div className="font-bold text-amber-200">
+                    {heroItem.price_change_pct > 0 ? '▲' : '▼'} {formatPct(heroItem.price_change_pct)}
                   </div>
-                )}
+                  <div>trước {formatMoney(heroItem.prev_sell_price)}</div>
+                </div>
+              )}
+              <div className="text-[30px] leading-none font-bold tabular-nums whitespace-nowrap">
+                {formatMoney(heroItem.sell_price, heroItem.currency)}{' '}
+                <span className="text-[15px] font-semibold text-blue-100">{heroItem.unit}</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={(e) => handleCopyItem(heroItem, e)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-xs border border-white/20 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-blue-900 hover:bg-blue-50 font-bold text-[14px] transition cursor-pointer"
                 >
                   {copiedKey === `${heroItem.category_code}|${heroItem.item_key}` ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-300" /> Đã copy
+                      <Check className="w-3.5 h-3.5 text-emerald-700" /> Đã copy
                     </>
                   ) : (
                     <>
@@ -1346,7 +1347,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 </button>
                 <button
                   onClick={() => openHistory(heroItem)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-blue-800 font-semibold text-xs hover:bg-blue-50 transition cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 border border-white/40 text-white font-semibold text-[14px] hover:bg-white/20 transition cursor-pointer"
                 >
                   <LineChartIcon className="w-3.5 h-3.5" />
                   Biểu đồ
@@ -1358,7 +1359,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
         {/* Same height as the card above, so picking a price never moves the grid under the pointer */}
         {isMatrix && !heroItem && !versionLoading && filteredItems.length > 0 && (
-          <div className="mx-4 mt-3 px-4 py-2.5 min-h-[68px] rounded-xl bg-white border border-slate-300 text-[14px] text-slate-700 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="mx-4 mt-2.5 px-4 py-2 min-h-[62px] rounded-xl bg-white border border-slate-300 text-[14px] text-slate-700 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <span>
               {hasQuery ? (
                 <>
@@ -1476,246 +1477,24 @@ export const LookupView: React.FC<LookupViewProps> = ({
             />
           ) : (
             <div
-              className={`bg-white rounded-xl border border-slate-200 shadow-2xs min-w-fit ${
-                showManhLayout ? 'max-w-[860px]' : 'w-full'
+              className={`bg-white rounded-xl border border-slate-300 min-w-fit ${
+                showManhLayout ? 'max-w-[760px]' : 'max-w-[1240px]'
               }`}
             >
               {/* No overflow wrapper here: it would stop the header from sticking while scrolling */}
-              <div>
-                <table className={`w-full table-auto border-collapse ${compact ? 'text-[13px]' : 'text-[14px]'}`}>
-                  <thead className="bg-slate-100 text-slate-700 text-[12.5px] uppercase sticky top-0 z-10 shadow-[0_1px_0_#cbd5e1]">
-                    <tr className="divide-x divide-slate-200/70">
-                      {searchAllCategories && (
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Danh mục</th>
-                      )}
-                      <th
-                        className={`px-3 py-2.5 text-left font-bold whitespace-nowrap ${
-                          showManhLayout ? 'w-full min-w-[190px]' : ''
-                        }`}
-                      >
-                        {showGiaCongLayout ? 'Phân loại' : 'Nhóm / Loại'}
-                      </th>
-                      {showGiaCongLayout && (
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Mục gia công</th>
-                      )}
-                      {showManhLayout ? (
-                        <>
-                          <th
-                            onClick={() => toggleSort('gsm')}
-                            className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[130px] cursor-pointer hover:text-blue-700 select-none"
-                          >
-                            Định lượng (g/m²){renderSortIcon('gsm')}
-                          </th>
-                          <th
-                            onClick={() => toggleSort('width_cm')}
-                            className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[120px] cursor-pointer hover:text-blue-700 select-none"
-                          >
-                            Khổ rộng (cm){renderSortIcon('width_cm')}
-                          </th>
-                        </>
-                      ) : (
-                        <>
-                          <th className="px-3.5 py-2.5 text-left font-bold whitespace-nowrap w-full min-w-[320px]">
-                            Tên hạng mục / Công đoạn
-                          </th>
-                          {!showGiaCongLayout && (
-                            <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[120px]">
-                              Quy cách
-                            </th>
-                          )}
-                        </>
-                      )}
-                      {hasLeaderCol && (
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">
-                          ĐG Tổ trưởng
-                        </th>
-                      )}
-                      {hasWorkerCol && (
-                        <th
-                          onClick={() => toggleSort('worker_price')}
-                          className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[100px] cursor-pointer hover:text-blue-700 select-none"
-                        >
-                          Đơn giá CN{renderSortIcon('worker_price')}
-                        </th>
-                      )}
-                      <th
-                        onClick={() => toggleSort('sell_price')}
-                        className="px-3.5 py-2.5 text-right font-bold bg-blue-50/80 text-blue-900 whitespace-nowrap min-w-[108px] cursor-pointer hover:text-blue-700 select-none"
-                      >
-                        Giá bán{renderSortIcon('sell_price')}
-                      </th>
-                      {hasSecondaryCol && (
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">Giá cũ</th>
-                      )}
-                      <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[68px]">ĐVT</th>
-                      {hasChangeCol && (
-                        <th
-                          onClick={() => toggleSort('price_change_pct')}
-                          className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap min-w-[86px] cursor-pointer hover:text-blue-700 select-none"
-                        >
-                          Biến động{renderSortIcon('price_change_pct')}
-                        </th>
-                      )}
-                      <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap min-w-[76px]">Tác vụ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredItems.slice(0, pageSize).map((item, idx) => {
-                      const rowKey = `${item.category_code}|${item.item_key}`;
-                      const isCopied = copiedKey === rowKey;
-                      return (
-                        <tr
-                          key={item.id ?? `${rowKey}_${idx}`}
-                          onClick={() => (isCartonCategory ? handleCartonRowSelect(item) : openHistory(item))}
-                          title={isCartonCategory ? 'Bấm để nạp kích thước này lên máy tính phía trên' : undefined}
-                          className="even:bg-slate-50/75 hover:bg-blue-50/80 transition cursor-pointer group divide-x divide-slate-100"
-                        >
-                          {searchAllCategories && (
-                            <td className={`${rowPad} text-[12.5px] whitespace-nowrap`}>
-                              <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-                                {categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code}
-                              </span>
-                            </td>
-                          )}
-                          <td className={`${rowPad} text-[13px] font-medium text-slate-700 whitespace-nowrap`}>
-                            {showGiaCongLayout ? (
-                              <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-100 font-semibold whitespace-nowrap">
-                                {item.sub_group}
-                              </span>
-                            ) : (
-                              <>
-                                <div className="font-semibold text-slate-800 whitespace-nowrap">{item.sub_group}</div>
-                                {item.section && item.section !== item.sub_group && !showManhLayout && (
-                                  <div className="text-[12px] text-slate-400 whitespace-nowrap">{item.section}</div>
-                                )}
-                              </>
-                            )}
-                          </td>
-                          {showGiaCongLayout && (
-                            <td className={`${rowPad} text-xs whitespace-nowrap`}>
-                              {item.section && item.section !== item.sub_group ? (
-                                <span className="inline-block px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold whitespace-nowrap">
-                                  {item.section}
-                                </span>
-                              ) : (
-                                <span className="text-slate-300">—</span>
-                              )}
-                            </td>
-                          )}
-                          {showManhLayout ? (
-                            <>
-                              <td className={`${rowPad} text-center font-mono font-bold text-slate-800 whitespace-nowrap`}>
-                                {item.gsm}
-                              </td>
-                              <td className={`${rowPad} text-center font-mono font-bold text-slate-800 whitespace-nowrap`}>
-                                {item.width_cm}
-                              </td>
-                            </>
-                          ) : (
-                            <>
-                              <td className={`${rowPad} text-slate-900 min-w-[320px]`}>
-                                <div className="font-semibold leading-snug break-words">{item.item_name}</div>
-                                {showGiaCongLayout && item.spec && (
-                                  <div className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">
-                                    Quy cách: {item.spec}
-                                  </div>
-                                )}
-                                {item.note && (
-                                  <div className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">{item.note}</div>
-                                )}
-                              </td>
-                              {!showGiaCongLayout && (
-                                <td className={`${rowPad} text-xs text-slate-600 whitespace-nowrap`}>
-                                  {item.spec || '—'}
-                                </td>
-                              )}
-                            </>
-                          )}
-                          {hasLeaderCol && (
-                            <td className={`${rowPad} text-right font-mono text-slate-700 whitespace-nowrap`}>
-                              {formatMoney(item.leader_price, item.currency)}
-                            </td>
-                          )}
-                          {hasWorkerCol && (
-                            <td className={`${rowPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
-                              {formatMoney(item.worker_price, item.currency)}
-                            </td>
-                          )}
-                          <td className={`${rowPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
-                            {formatMoney(item.sell_price, item.currency)}
-                          </td>
-                          {hasSecondaryCol && (
-                            <td className={`${rowPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
-                              {item.secondary_price !== null ? (
-                                <div>
-                                  <div className="font-semibold text-slate-700">
-                                    {formatMoney(item.secondary_price, item.currency)}
-                                  </div>
-                                  {item.secondary_label && (
-                                    <div className="text-[11px] text-slate-400">{item.secondary_label}</div>
-                                  )}
-                                </div>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                          )}
-                          <td className={`${rowPad} text-center text-xs font-medium text-slate-600 whitespace-nowrap`}>
-                            {item.unit}
-                          </td>
-                          {hasChangeCol && (
-                            <td className={`${numPad} text-right whitespace-nowrap`}>
-                              {item.price_change_pct !== null && item.price_change_pct > 0 ? (
-                                <span
-                                  title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                  className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full"
-                                >
-                                  <TrendingUp className="w-3 h-3" />+{item.price_change_pct}%
-                                </span>
-                              ) : item.price_change_pct !== null && item.price_change_pct < 0 ? (
-                                <span
-                                  title={`Kỳ trước: ${formatMoney(item.prev_sell_price, item.currency)}`}
-                                  className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full"
-                                >
-                                  <TrendingDown className="w-3 h-3" />
-                                  {item.price_change_pct}%
-                                </span>
-                              ) : (
-                                <span className="text-xs text-slate-300">—</span>
-                              )}
-                            </td>
-                          )}
-                          <td className={`${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'} text-center whitespace-nowrap`}>
-                            <div className="inline-flex items-center gap-0.5">
-                              <button
-                                onClick={(e) => handleCopyItem(item, e)}
-                                className={`p-1.5 rounded-lg transition cursor-pointer ${
-                                  isCopied
-                                    ? 'text-emerald-700 bg-emerald-100'
-                                    : 'text-slate-500 hover:text-blue-700 hover:bg-blue-100/70'
-                                }`}
-                                title="Copy nhanh đơn giá để dán Zalo / Excel"
-                              >
-                                {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                              </button>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openHistory(item);
-                                }}
-                                className="p-1.5 rounded-lg text-slate-500 group-hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
-                                title="Xem biểu đồ lịch sử giá"
-                              >
-                                <LineChartIcon className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <PriceList
+                items={filteredItems}
+                limit={pageSize}
+                isManh={showManhLayout}
+                pathOf={pathOf}
+                sortField={sortField}
+                sortDir={sortDir}
+                onSort={toggleSort}
+                compact={compact}
+                copiedKey={copiedKey}
+                onCopy={(item, price) => handleCopyItem(item, undefined, price)}
+                onOpen={openHistory}
+              />
 
               {filteredItems.length > pageSize && (
                 <div className="p-2.5 bg-slate-50 border-t border-slate-200 text-center">

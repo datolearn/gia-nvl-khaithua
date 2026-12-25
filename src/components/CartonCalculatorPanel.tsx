@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatMoney } from '@/lib/text';
+import { stampCopy, type CopyContext } from '@/lib/priceText';
 import { parseAmount } from '@/lib/numberInput';
 import { findLaborTier, laborCost, laborFormula, type CartonRates } from '@/lib/cartonRates';
 
@@ -30,6 +31,7 @@ interface CartonCalculatorPanelProps {
   /** 5-layer price, 0 when unknown */
   defaultPricePerM2: number;
   externalPreset?: CartonPresetInput | null;
+  copyContext: CopyContext;
 }
 
 const QUICK_PCS = [12, 25, 50, 80, 100, 150, 200, 240, 360, 500];
@@ -45,6 +47,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
   rates,
   defaultPricePerM2,
   externalPreset,
+  copyContext,
 }) => {
   const [layerType, setLayerType] = useState<'3' | '5'>('5');
   const [unitMode, setUnitMode] = useState<'m' | 'cm'>('m');
@@ -174,7 +177,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
   const handleCopy = async () => {
     if (!result) return;
-    const text = [
+    const summary = [
       `Thùng carton ${layerType} lớp (${result.wM}×${result.lM}×${result.hM} m | ${result.m2.toFixed(3)} m² | ${formatMoney(result.pricePerM2)} đ/m²)`,
       `${result.pcs} pc/thùng`,
       `Vỏ VAT: ${formatMoney(Math.round(result.boxWithVat))}đ`,
@@ -182,6 +185,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
       `Tổng/thùng: ${formatMoney(Math.round(result.totalBox))}đ`,
       `Tổng/túi (gồm băng dính ${formatMoney(result.tapeFee)}đ): ${formatMoney(Math.round(result.totalPerBag))} đ/túi`,
     ].join(' | ');
+    const text = stampCopy(summary, copyContext);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -218,7 +222,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Layer Switcher 3 lớp / 5 lớp */}
-            <div className="inline-flex bg-white/15 rounded-lg p-0.5 text-[11px] font-bold">
+            <div className="inline-flex bg-white/15 rounded-lg p-0.5 text-[12px] font-bold">
               <button
                 type="button"
                 onClick={() => selectLayer('3')}
@@ -240,7 +244,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
             </div>
 
             {/* Unit Switcher m / cm */}
-            <div className="inline-flex bg-white/15 rounded-lg p-0.5 text-[11px] font-bold">
+            <div className="inline-flex bg-white/15 rounded-lg p-0.5 text-[12px] font-bold">
               <button
                 type="button"
                 onClick={() => handleUnitToggle('m')}
@@ -338,7 +342,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
             </div>
 
             {result?.looksLikeCmInMeters && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11.5px] text-amber-900">
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[12px] text-amber-900">
                 <span className="inline-flex items-center gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   Bạn đang chọn đơn vị <strong>Mét (m)</strong> nhưng số lớn hơn 3. Chuyển sang cm nếu nhập theo cm!
@@ -355,7 +359,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
             {/* Quick pcs selector pills */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-400 mr-0.5">Chọn nhanh pc:</span>
+              <span className="text-[12px] font-semibold text-slate-400 mr-0.5">Chọn nhanh pc:</span>
               {QUICK_PCS.map((pc) => (
                 <button
                   key={pc}
@@ -364,7 +368,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     setPcsStr(String(pc));
                     setManualLaborStr('');
                   }}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-md text-[12px] font-semibold transition cursor-pointer ${
                     Number(pcsStr) === pc
                       ? 'bg-blue-700 text-white'
                       : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700'
@@ -380,7 +384,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-500 hover:text-blue-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 hover:text-blue-700 cursor-pointer"
               >
                 <Sliders className="w-3.5 h-3.5" />
                 Tùy chỉnh đơn giá ({formatMoney(Number(pricePerM2Str) || defaultPricePerM2)} đ/m²), VAT ({vatPctStr}%), băng dính ({tapeFeeStr}đ)
@@ -390,7 +394,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               {showAdvanced && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
                   <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[12px] font-semibold text-slate-600 mb-1">
                       Đơn giá giấy (đ/m²)
                     </label>
                     <input
@@ -401,7 +405,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[12px] font-semibold text-slate-600 mb-1">
                       VAT thùng (%)
                     </label>
                     <input
@@ -412,7 +416,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[12px] font-semibold text-slate-600 mb-1">
                       Băng dính (đ/túi)
                     </label>
                     <input
@@ -423,7 +427,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[12px] font-semibold text-slate-600 mb-1">
                       Ghi đè phí CN (đ/thùng)
                     </label>
                     <input
@@ -454,19 +458,19 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
               <>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                    <div className="text-[10.5px] text-slate-500">Diện tích carton</div>
+                    <div className="text-[12px] text-slate-500">Diện tích carton</div>
                     <div className="font-mono font-bold text-slate-900 text-sm">
                       {result.m2.toFixed(3)} m²
                     </div>
                   </div>
                   <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                    <div className="text-[10.5px] text-slate-500">Vỏ thùng (chưa VAT)</div>
+                    <div className="text-[12px] text-slate-500">Vỏ thùng (chưa VAT)</div>
                     <div className="font-mono font-bold text-slate-800 text-sm">
                       {formatMoney(Math.round(result.boxNoVat))} đ
                     </div>
                   </div>
                   <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                    <div className="text-[10.5px] text-slate-500">
+                    <div className="text-[12px] text-slate-500">
                       Vỏ thùng (có VAT {result.vatPct}%)
                     </div>
                     <div className="font-mono font-bold text-blue-800 text-sm">
@@ -474,7 +478,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                     </div>
                   </div>
                   <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                    <div className="text-[10.5px] text-slate-500" title={result.tier ? laborFormula(result.tier) : undefined}>
+                    <div className="text-[12px] text-slate-500" title={result.tier ? laborFormula(result.tier) : undefined}>
                       Phí CN ({result.isManualLabor ? 'tùy chỉnh' : result.tier?.label})
                     </div>
                     <div className="font-mono font-bold text-emerald-700 text-sm">
@@ -485,10 +489,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
                 <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-[10.5px] font-semibold text-amber-900 uppercase tracking-wide">
+                    <div className="text-[12px] font-semibold text-amber-900 uppercase tracking-wide">
                       Tổng chi phí / 1 túi
                     </div>
-                    <div className="text-[11px] text-amber-800/80">
+                    <div className="text-[12px] text-amber-800/80">
                       Tổng/thùng: <strong>{formatMoney(Math.round(result.totalBox))}đ</strong> · Đóng gói:{' '}
                       <strong>{formatMoney(Math.round(result.packPerBag))}đ</strong> + {formatMoney(result.tapeFee)}đ
                     </div>
@@ -546,7 +550,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
             >
               <div>
                 <div className="text-sm font-bold text-slate-900">Thùng carton 3 lớp</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className="text-[12px] text-slate-500 mt-0.5">
                   {rates?.layer3Note}
                 </div>
               </div>
@@ -554,7 +558,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                 <div className="text-lg font-extrabold font-mono text-blue-800">
                   {formatMoney(layer3Price || null)}
                 </div>
-                <div className="text-[10.5px] text-slate-500">đ/m²</div>
+                <div className="text-[12px] text-slate-500">đ/m²</div>
               </div>
             </button>
 
@@ -569,7 +573,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
             >
               <div>
                 <div className="text-sm font-bold text-slate-900">Thùng carton 5 lớp</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className="text-[12px] text-slate-500 mt-0.5">
                   {rates?.layer5Note}
                 </div>
               </div>
@@ -577,12 +581,12 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                 <div className="text-lg font-extrabold font-mono text-blue-800">
                   {formatMoney(defaultPricePerM2)}
                 </div>
-                <div className="text-[10.5px] text-slate-500">đ/m²</div>
+                <div className="text-[12px] text-slate-500">đ/m²</div>
               </div>
             </button>
 
             {rates?.supplierNote && (
-              <div className="px-3 py-2 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-900 leading-relaxed">
+              <div className="px-3 py-2 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[12px] text-amber-900 leading-relaxed">
                 <strong>Mức giá NCC tham khảo thêm:</strong> {rates.supplierNote}
               </div>
             )}
@@ -598,7 +602,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                 2. Phí công nhân đóng gói theo số PC (áp dụng tăng 5%)
               </h4>
             </div>
-            <span className="text-[10.5px] text-slate-500">Tự động tô sáng bậc đang tính</span>
+            <span className="text-[12px] text-slate-500">Tự động tô sáng bậc đang tính</span>
           </div>
 
           <div className="overflow-x-auto">
@@ -633,7 +637,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       <td className="px-3.5 py-2 text-right font-mono text-emerald-700">
                         {formatMoney(tier.workerBase)} đ
                       </td>
-                      <td className="px-3.5 py-2 font-mono text-[11px] text-slate-500">
+                      <td className="px-3.5 py-2 font-mono text-[12px] text-slate-500">
                         {laborFormula(tier)}
                       </td>
                       <td className="px-3.5 py-2 text-right font-mono font-bold text-blue-800">
@@ -648,10 +652,10 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
           {/* Special packing rates from signed sheet */}
           <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-200">
-            <div className="text-[10.5px] font-bold text-slate-500 uppercase mb-1.5">
+            <div className="text-[12px] font-bold text-slate-500 uppercase mb-1.5">
               Đơn giá đóng hộp đặc biệt (theo bảng ký duyệt)
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[12px]">
               {(rates?.specialPacking ?? []).map((sp) => (
                 <div key={sp.name} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80">
                   <span className="text-slate-700 truncate pr-2">

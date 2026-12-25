@@ -15,17 +15,18 @@ import {
   Edit3,
 } from 'lucide-react';
 import type {
+  DiffItemPreview,
   ParsedWorkbookResult,
   PriceCategory,
   PriceItem,
   PriceNote,
 } from '@/types';
 import { parseExcelBuffer } from '@/lib/excelParsers';
-import { computePriceDiff } from '@/lib/diffEngine';
+import { computePriceDiff, sortByChange } from '@/lib/diffEngine';
 import { downloadStandardExcelTemplate, STANDARD_TEMPLATE_CATEGORIES } from '@/lib/excelTemplates';
 import { publishNewPriceVersion } from '@/lib/dataService';
 import { itemToQuickRow, quickRowsToItems, type QuickRow } from '@/lib/quickEdit';
-import { formatMoney, todayIso } from '@/lib/text';
+import { formatDateVN, formatMoney, formatPct, todayIso } from '@/lib/text';
 
 interface UploadPublishTabProps {
   categories: PriceCategory[];
@@ -38,6 +39,9 @@ interface UploadPublishTabProps {
 /** Biến động từ mức này trở lên phải được Admin xác nhận trước khi phát hành */
 const RISKY_CHANGE_PCT = 30;
 const RISKY_REMOVED_RATIO = 0.2;
+const DIFF_PAGE_SIZE = 100;
+
+const isRisky = (r: DiffItemPreview) => r.max_change_pct !== null && Math.abs(r.max_change_pct) >= RISKY_CHANGE_PCT;
 
 export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   categories,
@@ -53,13 +57,15 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   const [versionLabel, setVersionLabel] = useState('');
   const [effectiveDate, setEffectiveDate] = useState(todayIso);
   const [diffFilter, setDiffFilter] = useState<
-    'changed' | 'all' | 'added' | 'increased' | 'decreased' | 'other' | 'removed'
+    'changed' | 'risky' | 'added' | 'increased' | 'decreased' | 'other' | 'removed'
   >('changed');
+  const [diffLimit, setDiffLimit] = useState(DIFF_PAGE_SIZE);
   const [publishing, setPublishing] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [confirmedRisk, setConfirmedRisk] = useState(false);
+  const [confirmedFuture, setConfirmedFuture] = useState(false);
 
   // Quick manual editor state (for Quai, VKD/PE, OPP)
   const [quickRows, setQuickRows] = useState<QuickRow[]>([]);
@@ -128,8 +134,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     try {
       const ab = await file.arrayBuffer();
       const result = parseExcelBuffer(ab, categoryCode, file.name);
-      setConfirmedRisk(false);
-      setParsed(result);
+      showPreview(result);
       const eff = result.detectedEffectiveDate ?? todayIso();
       setEffectiveDate(eff);
       const dVN = eff.split('-').reverse().join('/');
@@ -138,6 +143,24 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
       setParsed(null);
       setError(err instanceof Error ? err.message : 'Không đọc được file Excel này.');
     }
+  };
+
+  const changeDiffFilter = (filter: typeof diffFilter) => {
+    setDiffFilter(filter);
+    setDiffLimit(DIFF_PAGE_SIZE);
+  };
+
+  /** Ticks given for one file must never carry over to the next one */
+  const showPreview = (result: ParsedWorkbookResult) => {
+    setConfirmedRisk(false);
+    setConfirmedFuture(false);
+    changeDiffFilter('changed');
+    setParsed(result);
+  };
+
+  const changeEffectiveDate = (date: string) => {
+    setEffectiveDate(date);
+    setConfirmedFuture(false);
   };
 
   const handlePreviewQuickRows = () => {
@@ -157,8 +180,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
       return;
     }
 
-    setConfirmedRisk(false);
-    setParsed({
+    showPreview({
       categoryCode,
       items,
       notes: currentActiveNotes,
@@ -174,21 +196,23 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     return computePriceDiff(parsed.items, currentActiveItems);
   }, [parsed, currentActiveItems]);
 
+  const diffRows = useMemo(() => sortByChange(diffResult?.diffRows ?? []), [diffResult]);
+  const riskyCount = useMemo(() => diffRows.filter(isRisky).length, [diffRows]);
+
   const filteredDiffRows = useMemo(() => {
-    if (!diffResult) return [];
-    if (diffFilter === 'all') return diffResult.diffRows;
-    if (diffFilter === 'changed') return diffResult.diffRows.filter((r) => r.status !== 'unchanged');
-    return diffResult.diffRows.filter((r) => r.status === diffFilter);
-  }, [diffResult, diffFilter]);
+    if (diffFilter === 'changed') return diffRows;
+    if (diffFilter === 'risky') return diffRows.filter(isRisky);
+    return diffRows.filter((r) => r.status === diffFilter);
+  }, [diffRows, diffFilter]);
+
+  // Publishing always replaces the current prices at once, whatever date is typed here
+  const isFutureDate = effectiveDate > todayIso();
 
   const risks = useMemo(() => {
     if (!diffResult || currentActiveItems.length === 0) return [];
     const list: string[] = [];
-    const bigJumps = diffResult.diffRows.filter(
-      (r) => r.change_pct !== null && Math.abs(r.change_pct) >= RISKY_CHANGE_PCT
-    ).length;
-    if (bigJumps > 0) {
-      list.push(`${bigJumps.toLocaleString('vi-VN')} dòng có giá bán tăng/giảm từ ${RISKY_CHANGE_PCT}% trở lên`);
+    if (riskyCount > 0) {
+      list.push(`${riskyCount.toLocaleString('vi-VN')} dòng có giá tăng/giảm từ ${RISKY_CHANGE_PCT}% trở lên`);
     }
     if (diffResult.summary.removed / currentActiveItems.length >= RISKY_REMOVED_RATIO) {
       list.push(
@@ -196,12 +220,16 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
       );
     }
     return list;
-  }, [diffResult, currentActiveItems]);
+  }, [diffResult, currentActiveItems, riskyCount]);
 
   const handlePublish = async () => {
     if (!parsed || !diffResult) return;
     if (!versionLabel.trim()) {
       setError('Vui lòng nhập tên phiên bản (VD: Bảng giá 15/12/2026).');
+      return;
+    }
+    if (!effectiveDate) {
+      setError('Vui lòng chọn ngày hiệu lực.');
       return;
     }
     setPublishing(true);
@@ -569,9 +597,16 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
               <input
                 type="date"
                 value={effectiveDate}
-                onChange={(e) => setEffectiveDate(e.target.value)}
-                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600"
+                onChange={(e) => changeEffectiveDate(e.target.value)}
+                className={`w-full px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:border-blue-600 ${
+                  isFutureDate ? 'border-amber-500 bg-amber-50' : 'border-slate-300'
+                }`}
               />
+              {isFutureDate && (
+                <p className="mt-1 text-xs font-semibold text-amber-800">
+                  Ngày này chưa đến. Giá mới vẫn áp dụng ngay khi phát hành, xem lưu ý ở cuối trang.
+                </p>
+              )}
             </div>
           </div>
 
@@ -659,22 +694,24 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    ['changed', 'Chỉ dòng thay đổi'],
+                    ['changed', 'Tất cả thay đổi'],
+                    ['risky', `Bất thường (${riskyCount.toLocaleString('vi-VN')})`],
                     ['increased', 'Tăng giá'],
                     ['decreased', 'Giảm giá'],
                     ['other', 'Đổi giá CN / phụ'],
                     ['added', 'Mới thêm'],
                     ['removed', 'Bị gỡ'],
-                    ['all', 'Tất cả'],
                   ] as const
                 ).map(([k, label]) => (
                   <button
                     key={k}
                     type="button"
-                    onClick={() => setDiffFilter(k)}
+                    onClick={() => changeDiffFilter(k)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
                       diffFilter === k
                         ? 'bg-slate-800 text-white'
+                        : k === 'risky' && riskyCount > 0
+                        ? 'bg-rose-100 text-rose-800 hover:bg-rose-200'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
@@ -683,7 +720,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                 ))}
               </div>
               <span className="text-xs text-slate-500">
-                Hiển thị {Math.min(100, filteredDiffRows.length)} / {filteredDiffRows.length.toLocaleString('vi-VN')} dòng đối chiếu
+                Hiển thị {Math.min(diffLimit, filteredDiffRows.length).toLocaleString('vi-VN')} /{' '}
+                {filteredDiffRows.length.toLocaleString('vi-VN')} dòng, thay đổi nhiều nhất ở trên
               </span>
             </div>
 
@@ -700,8 +738,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredDiffRows.slice(0, 100).map((r, i) => (
-                    <tr key={`${r.item_key}_${i}`} className="hover:bg-slate-50">
+                  {filteredDiffRows.slice(0, diffLimit).map((r, i) => (
+                    <tr key={`${r.item_key}_${i}`} className={isRisky(r) ? 'bg-rose-50 hover:bg-rose-100/70' : 'hover:bg-slate-50'}>
                       <td className="px-3 py-1.5">
                         {r.status === 'added' && (
                           <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">Mới</span>
@@ -735,8 +773,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                       <td className="px-3 py-1.5 text-right font-mono">
                         {r.change_pct !== null ? (
                           <span className={r.change_pct > 0 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold'}>
-                            {r.change_pct > 0 ? '+' : ''}
-                            {r.change_pct}%
+                            {formatPct(r.change_pct)}
                           </span>
                         ) : (
                           '—'
@@ -753,20 +790,58 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                   )}
                 </tbody>
               </table>
+              {filteredDiffRows.length > diffLimit && (
+                <div className="p-2 bg-slate-50 border-t border-slate-200 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setDiffLimit((n) => n + 500)}
+                    className="px-4 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Xem thêm ({(filteredDiffRows.length - diffLimit).toLocaleString('vi-VN')} dòng còn lại)
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
           {risks.length > 0 && (
-            <label className="flex items-start gap-3 rounded-xl bg-rose-50 border border-rose-300 p-3.5 text-sm text-rose-950 cursor-pointer">
+            <div className="rounded-xl bg-rose-50 border border-rose-300 p-3.5 text-sm text-rose-950 flex flex-wrap items-start justify-between gap-3">
+              <label className="flex-1 min-w-[280px] flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmedRisk}
+                  onChange={(e) => setConfirmedRisk(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 shrink-0"
+                />
+                <span>
+                  <strong>Thay đổi lớn bất thường:</strong> {risks.join('; ')}. Có thể do chọn nhầm danh mục, nhầm file
+                  hoặc gõ nhầm giá. Tick vào đây nếu bạn đã kiểm tra và số liệu đúng.
+                </span>
+              </label>
+              {riskyCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => changeDiffFilter('risky')}
+                  className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  Xem {riskyCount.toLocaleString('vi-VN')} dòng bất thường
+                </button>
+              )}
+            </div>
+          )}
+
+          {isFutureDate && (
+            <label className="flex items-start gap-3 rounded-xl bg-amber-50 border border-amber-300 p-3.5 text-sm text-amber-950 cursor-pointer">
               <input
                 type="checkbox"
-                checked={confirmedRisk}
-                onChange={(e) => setConfirmedRisk(e.target.checked)}
+                checked={confirmedFuture}
+                onChange={(e) => setConfirmedFuture(e.target.checked)}
                 className="mt-0.5 w-4 h-4 shrink-0"
               />
               <span>
-                <strong>Thay đổi lớn bất thường:</strong> {risks.join('; ')}. Có thể do chọn nhầm danh mục, nhầm file
-                hoặc gõ nhầm giá. Tick vào đây nếu bạn đã kiểm tra và số liệu đúng.
+                <strong>Ngày hiệu lực {formatDateVN(effectiveDate)} chưa đến,</strong> nhưng nhân viên sẽ thấy giá mới
+                thay giá hiện hành ngay khi bạn bấm Phát hành. Tick vào đây nếu bạn muốn áp dụng luôn từ bây giờ. Nếu
+                không, hãy đợi đến ngày đó rồi phát hành.
               </span>
             </label>
           )}
@@ -786,7 +861,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
             <button
               type="button"
               onClick={handlePublish}
-              disabled={publishing || parsed.items.length === 0 || (risks.length > 0 && !confirmedRisk)}
+              disabled={publishing || parsed.items.length === 0 || (risks.length > 0 && !confirmedRisk) || (isFutureDate && !confirmedFuture)}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition cursor-pointer"
             >
               <Rocket className="w-4 h-4" />

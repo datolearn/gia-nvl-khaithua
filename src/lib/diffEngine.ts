@@ -1,4 +1,5 @@
 import type { DiffItemPreview, DiffSummary, PriceItem } from '@/types';
+import { secondaryLabel } from './priceText';
 import { formatMoney } from './text';
 
 export interface ComputedDiffResult {
@@ -12,16 +13,38 @@ function samePrice(a: number | null, b: number | null): boolean {
   return Math.abs(a - b) <= 0.0001;
 }
 
-function describeOtherPrices(oldItem: PriceItem, item: PriceItem): string {
+function changePct(before: number | null, after: number | null): number | null {
+  if (before === null || after === null || before <= 0) return null;
+  return Number((((after - before) / before) * 100).toFixed(2));
+}
+
+function largest(pcts: Array<number | null>): number | null {
+  return pcts.reduce((max, p) => (p !== null && (max === null || Math.abs(p) > Math.abs(max)) ? p : max), null);
+}
+
+/** Worker, leader and secondary prices that changed on a row that exists in both versions. */
+function otherPriceChanges(oldItem: PriceItem, item: PriceItem): { detail?: string; pcts: Array<number | null> } {
   const fields = [
     ['Giá CN', oldItem.worker_price, item.worker_price],
     ['Tổ trưởng', oldItem.leader_price, item.leader_price],
-    [item.secondary_label || oldItem.secondary_label || 'Giá phụ', oldItem.secondary_price, item.secondary_price],
+    [secondaryLabel(item.secondary_label ? item : oldItem), oldItem.secondary_price, item.secondary_price],
   ] as const;
-  return fields
-    .filter(([, before, after]) => !samePrice(before, after))
-    .map(([label, before, after]) => `${label}: ${formatMoney(before, item.currency)} → ${formatMoney(after, item.currency)}`)
+  const changed = fields.filter(([, before, after]) => !samePrice(before, after));
+  const pcts = changed.map(([, before, after]) => changePct(before, after));
+  const detail = changed
+    .map(([label, before, after], i) => {
+      const pct = pcts[i];
+      const suffix = pct === null ? '' : ` (${pct > 0 ? '+' : ''}${pct}%)`;
+      return `${label}: ${formatMoney(before, item.currency)} → ${formatMoney(after, item.currency)}${suffix}`;
+    })
     .join(' · ');
+  return { detail: detail || undefined, pcts };
+}
+
+/** Biggest price moves first; rows without a percentage (new, removed) keep their order after them. */
+export function sortByChange(rows: DiffItemPreview[]): DiffItemPreview[] {
+  const size = (r: DiffItemPreview) => (r.max_change_pct === null ? -1 : Math.abs(r.max_change_pct));
+  return [...rows].sort((a, b) => size(b) - size(a));
 }
 
 /**
@@ -64,6 +87,7 @@ export function computePriceDiff(
         old_price: null,
         new_price: item.sell_price,
         change_pct: null,
+        max_change_pct: null,
         unit: item.unit,
       });
       return { ...item, prev_sell_price: null, price_change_pct: null };
@@ -71,10 +95,10 @@ export function computePriceDiff(
 
     const oldPrice = oldItem.sell_price;
     const newPrice = item.sell_price;
-    const detail = describeOtherPrices(oldItem, item) || undefined;
+    const { detail, pcts } = otherPriceChanges(oldItem, item);
 
     if (oldPrice !== null && newPrice !== null && Math.abs(newPrice - oldPrice) > 0.0001) {
-      const pct = oldPrice > 0 ? Number((((newPrice - oldPrice) / oldPrice) * 100).toFixed(2)) : null;
+      const pct = changePct(oldPrice, newPrice);
       const status = newPrice > oldPrice ? 'increased' : 'decreased';
       summary.updated += 1;
       if (status === 'increased') summary.increased += 1;
@@ -89,6 +113,7 @@ export function computePriceDiff(
         old_price: oldPrice,
         new_price: newPrice,
         change_pct: pct,
+        max_change_pct: largest([pct, ...pcts]),
         unit: item.unit,
         detail,
       });
@@ -107,6 +132,7 @@ export function computePriceDiff(
         old_price: oldPrice,
         new_price: newPrice,
         change_pct: null,
+        max_change_pct: largest(pcts),
         unit: item.unit,
         detail,
       });
@@ -133,6 +159,7 @@ export function computePriceDiff(
         old_price: oldItem.sell_price,
         new_price: null,
         change_pct: null,
+        max_change_pct: null,
         unit: oldItem.unit,
       });
     }
