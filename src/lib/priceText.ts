@@ -84,8 +84,9 @@ export function formatCopyText(item: PriceItem, context: CopyContext): string {
   if (item.sell_price === null) return stampCopy(`${describeItem(item)} | Chưa có giá`, context);
 
   const variant = mainPriceLabel(item);
-  // Parsers fill a missing selling price with the worker price
-  const label = variant || (item.sell_price === item.worker_price ? 'Đơn giá (chưa có giá bán riêng)' : 'Bán');
+  // Parsers fill a missing selling price with the worker price. In the Bao tấn lists the two really are the same.
+  const isFilledIn = item.sell_price === item.worker_price && !item.category_code.startsWith('bao_tan_');
+  const label = variant || (isFilledIn ? 'Đơn giá (chưa có giá bán riêng)' : 'Bán');
   const prices = [`${label}: ${money(item.sell_price)}`];
   if (variant && item.secondary_price !== null) prices.push(`${secondaryLabel(item)}: ${money(item.secondary_price)}`);
   return stampCopy(`${describeItem(item)} | ${prices.join(' · ')} ${item.unit}`, context);

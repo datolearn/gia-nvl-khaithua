@@ -106,6 +106,7 @@ const tests: Record<string, () => void> = {
     assert.equal(formatCopyText(cut, now), '[Cắt thân túi] (Thân túi) Kiểu 1 — Khổ 20 cm | Bán: 9 đ/cái | Hiệu lực từ 15/12/2026');
     assert.equal(formatWorkerCopyText(cut, now), 'NỘI BỘ | [Cắt thân túi] (Thân túi) Kiểu 1 — Khổ 20 cm | Giá CN: 7 đ/cái | Hiệu lực từ 15/12/2026');
     assert.match(formatCopyText({ ...cut, sell_price: 7 }, now), /Đơn giá \(chưa có giá bán riêng\): 7/);
+    assert.match(formatCopyText({ ...cut, category_code: 'bao_tan_may', sell_price: 7 }, now), /\| Bán: 7 đ/);
     assert.match(formatCopyText({ ...cut, sell_price: null }, now), /Chưa có giá/);
 
     const manh = item({ category_code: 'manh_xk', sub_group: 'Trắng XA (白 XA)', gsm: 70, width_cm: 50, section: '70 g/m²', item_name: 'Trắng XA (白 XA) — 70g × 50cm', spec: '70 g/m² × Khổ 50 cm', sell_price: 100 });
