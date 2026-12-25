@@ -13,7 +13,7 @@ import { X, TrendingUp, TrendingDown, Minus, Loader2, History } from 'lucide-rea
 import type { PriceHistoryPoint, PriceItem } from '@/types';
 import { fetchItemPriceHistory } from '@/lib/dataService';
 import { mainPriceLabel, secondaryLabel } from '@/lib/priceText';
-import { formatDateVN, formatMoney } from '@/lib/text';
+import { formatDateVN, formatMoney, formatPct } from '@/lib/text';
 
 interface PriceHistoryModalProps {
   item: PriceItem | null;
@@ -221,12 +221,12 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                               <span className="text-xs text-slate-400">Đợt đầu</span>
                             ) : diffPct > 0 ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full">
-                                <TrendingUp className="w-3 h-3" />+{diffPct}% (+{formatMoney(diffAbs, item.currency)})
+                                <TrendingUp className="w-3 h-3" />{formatPct(diffPct)} (+{formatMoney(diffAbs, item.currency)})
                               </span>
                             ) : diffPct < 0 ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
                                 <TrendingDown className="w-3 h-3" />
-                                {diffPct}% ({formatMoney(diffAbs, item.currency)})
+                                {formatPct(diffPct)} ({formatMoney(diffAbs, item.currency)})
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-xs text-slate-500">

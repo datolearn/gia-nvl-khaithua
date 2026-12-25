@@ -287,7 +287,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {mode === 'LCL' ? (
                 <div>
-                  <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                  <label className="block text-[12px] font-bold text-indigo-800 mb-1">
                     Số khối (CBM)
                   </label>
                   <input
@@ -301,7 +301,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                 </div>
               ) : (
                 <div>
-                  <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                  <label className="block text-[12px] font-bold text-indigo-800 mb-1">
                     Trọng lượng GW (kg)
                   </label>
                   <input
@@ -316,7 +316,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
               )}
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[12px] font-bold text-slate-600 mb-1">
                   Tỷ giá (đ/USD)
                 </label>
                 <input
@@ -329,7 +329,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[12px] font-bold text-slate-600 mb-1">
                   Phí xe {mode === 'LCL' ? 'Hải Phòng' : 'Nội Bài'} (VND)
                 </label>
                 <input
@@ -343,7 +343,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[12px] font-bold text-slate-600 mb-1">
                   Phát sinh khác (USD)
                 </label>
                 <input
@@ -359,7 +359,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
             {/* Quick preset buttons */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-400 mr-0.5">
+              <span className="text-[12px] font-semibold text-slate-400 mr-0.5">
                 {mode === 'LCL' ? 'Chọn nhanh CBM:' : 'Chọn nhanh GW (kg):'}
               </span>
               {(mode === 'LCL' ? QUICK_CBM : QUICK_GW).map((val) => {
@@ -369,7 +369,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                     key={val}
                     type="button"
                     onClick={() => (mode === 'LCL' ? setCbmStr(String(val)) : setGwStr(String(val)))}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[12px] font-semibold transition cursor-pointer ${
                       isActive
                         ? 'bg-indigo-700 text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
@@ -401,7 +401,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
               />
               <span className="text-slate-400">VND</span>
               {mode === 'AIR' && (
-                <span className="ml-auto text-[11px] text-slate-500">
+                <span className="ml-auto text-[12px] text-slate-500">
                   Quy đổi tấn: <strong>{calc.tons.toFixed(3)} TON</strong>
                 </span>
               )}
@@ -412,13 +412,13 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
           <div className="lg:col-span-5 bg-slate-50 rounded-xl border border-slate-200 p-3.5 flex flex-col justify-between gap-2.5">
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                <div className="text-[10.5px] text-slate-500">Phí cố định (USD)</div>
+                <div className="text-[12px] text-slate-500">Phí cố định (USD)</div>
                 <div className="font-mono font-bold text-slate-900 text-sm">
                   ${calc.fixedUsd.toFixed(2)}
                 </div>
               </div>
               <div className="bg-white rounded-lg p-2 border border-slate-200/80">
-                <div className="text-[10.5px] text-slate-500">
+                <div className="text-[12px] text-slate-500">
                   Biến đổi ({mode === 'LCL' ? `${calc.cbm} CBM` : `${calc.gw} kg`})
                 </div>
                 <div className="font-mono font-bold text-indigo-700 text-sm">
@@ -429,10 +429,10 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
             <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div>
-                <div className="text-[10.5px] font-semibold text-indigo-900 uppercase tracking-wide">
+                <div className="text-[12px] font-semibold text-indigo-900 uppercase tracking-wide">
                   Tổng tạm tính ({mode})
                 </div>
-                <div className="text-[11px] text-indigo-800/80">
+                <div className="text-[12px] text-indigo-800/80">
                   USD: <strong>${calc.totalUsd.toFixed(2)}</strong>
                   {calc.localVnd > 0 ? ` + ${formatMoney(calc.localVnd)}đ nội địa` : ''}
                 </div>

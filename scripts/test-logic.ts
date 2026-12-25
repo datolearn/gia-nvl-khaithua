@@ -6,8 +6,9 @@ import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/l
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
+import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
-import { buildSearchText } from '../src/lib/text';
+import { buildSearchText, formatPct } from '../src/lib/text';
 import type { PriceItem } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
@@ -21,6 +22,28 @@ function item(over: Partial<PriceItem>): PriceItem {
 }
 
 const tests: Record<string, () => void> = {
+  'price lists group rows under headings without losing or reordering any'() {
+    const rows = [
+      item({ item_key: '1', sub_group: 'Túi viền', section: 'May quai' }),
+      item({ item_key: '2', sub_group: 'Túi ống', section: 'Túi ống' }),
+      item({ item_key: '3', sub_group: 'Túi viền', section: 'May quai' }),
+      item({ item_key: '4', sub_group: 'Túi viền', section: 'May quai', unit: 'đ/túi' }),
+    ];
+    const pathOf = (i: PriceItem) => groupPath(i, null, true);
+    assert.deepEqual(
+      groupItems(rows, pathOf)?.map((g) => [g.path, g.items.map((i) => i.item_key)]),
+      [[['Túi viền', 'May quai'], ['1', '3', '4']], [['Túi ống'], ['2']]]
+    );
+    assert.equal(groupItems(rows, (i) => [i.item_key]), null);
+    assert.equal(groupItems(rows, () => []), null);
+    assert.equal(commonUnit(rows), null);
+    assert.equal(commonUnit(rows.slice(0, 3)), 'đ/kg');
+  },
+
+  'percentages use a decimal comma'() {
+    assert.deepEqual([2.51, -3, 0].map(formatPct), ['+2,51%', '-3%', '0%']);
+  },
+
   'parseAmount reads Vietnamese and English separators'() {
     const cases: Array<[string, number | null]> = [
       ['28700', 28700], ['28.700', 28700], ['28,700', 28700], ['1.500.000', 1500000], ['1,500,000', 1500000],

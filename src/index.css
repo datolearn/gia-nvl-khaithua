@@ -3,6 +3,11 @@
 @theme {
   --font-sans: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
   --font-mono: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+  /* The root is 14px, so Tailwind's own xs and sm would be 10.5px and 12.25px: too small for prices */
+  --text-xs: 12px;
+  --text-xs--line-height: 1.35;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.45;
 }
 
 @layer base {

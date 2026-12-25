@@ -26,7 +26,7 @@ import { computePriceDiff, sortByChange } from '@/lib/diffEngine';
 import { downloadStandardExcelTemplate, STANDARD_TEMPLATE_CATEGORIES } from '@/lib/excelTemplates';
 import { publishNewPriceVersion } from '@/lib/dataService';
 import { itemToQuickRow, quickRowsToItems, type QuickRow } from '@/lib/quickEdit';
-import { formatDateVN, formatMoney, todayIso } from '@/lib/text';
+import { formatDateVN, formatMoney, formatPct, todayIso } from '@/lib/text';
 
 interface UploadPublishTabProps {
   categories: PriceCategory[];
@@ -773,8 +773,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                       <td className="px-3 py-1.5 text-right font-mono">
                         {r.change_pct !== null ? (
                           <span className={r.change_pct > 0 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-bold'}>
-                            {r.change_pct > 0 ? '+' : ''}
-                            {r.change_pct}%
+                            {formatPct(r.change_pct)}
                           </span>
                         ) : (
                           '—'
