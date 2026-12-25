@@ -11,10 +11,12 @@ import {
 } from 'lucide-react';
 import type { PriceItem } from '@/types';
 import { formatMoney } from '@/lib/text';
+import { stampCopy, type CopyContext } from '@/lib/priceText';
 import { parseAmount } from '@/lib/numberInput';
 
 interface ShipmentCalculatorPanelProps {
   items: PriceItem[];
+  copyContext: CopyContext;
 }
 
 interface FeeDef {
@@ -103,7 +105,7 @@ function docsFeeFromItems(items: PriceItem[]): string {
   return amount ? String(amount) : '';
 }
 
-export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = ({ items }) => {
+export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = ({ items, copyContext }) => {
   const [mode, setMode] = useState<'LCL' | 'AIR'>('LCL');
   const [cbmStr, setCbmStr] = useState('5');
   const [gwStr, setGwStr] = useState('500');
@@ -195,7 +197,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
 
   const handleCopy = async () => {
     const qtyLabel = mode === 'LCL' ? `${calc.cbm} CBM` : `GW ${calc.gw} kg (${calc.tons.toFixed(3)} tấn)`;
-    const text = [
+    const summary = [
       `Chi phí xuất hàng ${mode} (${qtyLabel})`,
       `Cố định: $${calc.fixedUsd.toFixed(2)}`,
       `Biến đổi (${mode === 'LCL' ? 'THC+CFS' : 'Soi chiếu+Cảng+XL+TLTK'}): $${calc.variableUsd.toFixed(2)}`,
@@ -206,6 +208,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
     ]
       .filter(Boolean)
       .join(' | ');
+    const text = stampCopy(summary, copyContext);
 
     try {
       await navigator.clipboard.writeText(text);

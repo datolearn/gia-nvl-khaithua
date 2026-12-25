@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { computePriceDiff } from '../src/lib/diffEngine';
+import { findOppNotes, groupOppRows, oppColumnDelta, oppFilm18Delta, surchargeAmounts } from '../src/lib/bopp';
+import { computePriceDiff, sortByChange } from '../src/lib/diffEngine';
+import { formatCopyText, formatWorkerCopyText, secondaryHeader } from '../src/lib/priceText';
 import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
@@ -65,6 +67,55 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(summary, { added: 0, updated: 2, increased: 1, decreased: 0, removed: 0, unchanged: 1 });
     assert.equal(diffRows[0].status, 'other');
     assert.match(diffRows[0].detail ?? '', /50 → 60/);
+  },
+
+  'diff puts the biggest move first, whichever price moved'() {
+    const old = ['a', 'b', 'c'].map((k) => item({ item_key: k, sell_price: 100, worker_price: 50, secondary_price: 100, secondary_label: 'Màu trắng' }));
+    const next = [{ ...old[0], sell_price: 105 }, { ...old[1], secondary_price: 200 }, { ...old[2], sell_price: 60 }, item({ item_key: 'd', sell_price: 1 })];
+    const rows = sortByChange(computePriceDiff(next, old).diffRows);
+    assert.deepEqual(rows.map((r) => [r.item_key, r.max_change_pct]), [['b', 100], ['c', -40], ['a', 5], ['d', null]]);
+    assert.match(rows[0].detail ?? '', /^Màu trắng: 100 → 200 \(\+100%\)$/);
+  },
+
+  'copied text names the price, its date, and never leaks the worker price'() {
+    const now = { effectiveDate: '2026-12-15' };
+    const cut = item({ category_code: 'cat_manh', sub_group: 'Cắt thân túi', section: 'Thân túi', item_name: 'Kiểu 1', spec: 'Khổ 20 cm', unit: 'đ/cái', worker_price: 7, sell_price: 9, secondary_price: 5 });
+    assert.equal(formatCopyText(cut, now), '[Cắt thân túi] (Thân túi) Kiểu 1 — Khổ 20 cm | Bán: 9 đ/cái | Hiệu lực từ 15/12/2026');
+    assert.equal(formatWorkerCopyText(cut, now), 'NỘI BỘ | [Cắt thân túi] (Thân túi) Kiểu 1 — Khổ 20 cm | Giá CN: 7 đ/cái | Hiệu lực từ 15/12/2026');
+    assert.match(formatCopyText({ ...cut, sell_price: 7 }, now), /Đơn giá \(chưa có giá bán riêng\): 7/);
+    assert.match(formatCopyText({ ...cut, sell_price: null }, now), /Chưa có giá/);
+
+    const manh = item({ category_code: 'manh_xk', sub_group: 'Trắng XA (白 XA)', gsm: 70, width_cm: 50, section: '70 g/m²', item_name: 'Trắng XA (白 XA) — 70g × 50cm', spec: '70 g/m² × Khổ 50 cm', sell_price: 100 });
+    assert.equal(formatCopyText(manh, { effectiveDate: '2026-11-02', isOld: true }), 'GIÁ CŨ, không dùng để báo giá | Trắng XA (白 XA) — 70g × 50cm | Bán: 100 đ/kg | Hiệu lực từ 02/11/2026');
+
+    const quai = item({ category_code: 'nvl_quai', sub_group: 'Quai màu', section: 'Quai màu', item_name: 'ĐỎ 1C', spec: 'Cột Giá bán = Loại A', sell_price: 20, secondary_price: 10, secondary_label: 'Loại AB' });
+    assert.equal(formatCopyText(quai, {}), '[Quai màu] ĐỎ 1C | Loại A: 20 · Loại AB: 10 đ/kg');
+    assert.match(formatCopyText(item({ category_code: 'nvl_quai', item_name: '黑色 / Đen AB', spec: 'Loại AB', sell_price: 20 }), {}), /Đen AB \| Loại AB: 20/);
+    const vkd = item({ category_code: 'nvl_vkd_pe', sub_group: 'VKD Loại BA', item_name: 'BA1', sell_price: 20, secondary_price: 30, secondary_label: 'Màu trắng' });
+    assert.match(formatCopyText(vkd, {}), /Màu đen: 20 · Màu trắng: 30/);
+    assert.match(formatCopyText(item({ category_code: 'nvl_vkd_pe', sub_group: 'Bóng PE (LDPE)', section: 'Không VAT — Miền Bắc', item_name: 'LDPE', sell_price: 20 }), {}), /Bán: 20/);
+
+    assert.equal(secondaryHeader([cut, { ...cut, secondary_label: 'ĐG cơ bản' }]), 'ĐG cơ bản');
+    assert.equal(secondaryHeader([item({ secondary_price: 1, secondary_label: 'ĐƠN GIÁ LỤC NAM 单价' }), item({})]), 'ĐƠN GIÁ LỤC NAM');
+    assert.equal(secondaryHeader([quai, vkd]), 'Giá khác');
+  },
+
+  'BOPP surcharges come from the price list'() {
+    const row = (group: string, base: number, black90: number) =>
+      ([['Tiêu chuẩn (ko nền trắng)', '标准价', 0], ['Phủ mực ≤ 20% (-50 đ/m²)', '≤20%', -50], ['Phủ mực 20% – 50% (-20 đ/m²)', '20–50%', -20],
+        ['Mực đen 50% – 90%', '黑50–90%', -10], ['Mực đen > 90% (-50 đ/m²)', '黑>90%', black90], ['Mực hồng/tím ≤ 50%', '红/紫≤50%', 10], ['Mực hồng/tím > 50%', '红/紫>50%', 0]] as const
+      ).map(([name, spec, d]) => item({ category_code: 'nvl_opp', sub_group: group, item_name: `${group} — ${name}`, spec, sell_price: base + d, secondary_price: base + d + 5 }));
+    const rows = groupOppRows([...row('1 đến 2 màu', 1000, -30), ...row('3 đến 4 màu', 1100, -50)]);
+    assert.deepEqual(rows.map((r) => Object.keys(r.cells).length), [7, 7]);
+    assert.deepEqual((['cov20', 'cov50', 'blk50', 'blk90', 'pinkLe50', 'pinkGt50'] as const).map((c) => oppColumnDelta(rows, c)),
+      ['(-50 đ)', '(-20 đ)', '(-10 đ)', '(-50 đến -30 đ)', '(+10 đ)', '(bằng giá chuẩn)']);
+    assert.equal(oppFilm18Delta(rows), '(+5 đ)');
+
+    const note = (note_text: string) => ({ sub_group: '', note_text, sort_order: 1 });
+    const found = findOppNotes([note('Màng mờ 15µm = Giá màng bóng + 7 đ/m² (bản tiếng Trung ghi +8 đ/m²).'), note('Mực ánh Kim / ánh Bạc: mỗi 10% thì +20 đ/m² (tối đa +1.200 đ/m²).')]);
+    assert.deepEqual(surchargeAmounts(found.metallic, /ánh kim/i), ['20', '1.200']);
+    assert.equal(surchargeAmounts(found.matte, /màng mờ/i)[0], '7');
+    assert.deepEqual(surchargeAmounts(found.whiteBase, /x/), []);
   },
 
   'packing labor picks the right tier'() {

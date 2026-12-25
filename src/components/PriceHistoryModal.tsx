@@ -12,6 +12,7 @@ import {
 import { X, TrendingUp, TrendingDown, Minus, Loader2, History } from 'lucide-react';
 import type { PriceHistoryPoint, PriceItem } from '@/types';
 import { fetchItemPriceHistory } from '@/lib/dataService';
+import { mainPriceLabel, secondaryLabel } from '@/lib/priceText';
 import { formatDateVN, formatMoney } from '@/lib/text';
 
 interface PriceHistoryModalProps {
@@ -147,7 +148,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                       <Line
                         type="monotone"
                         dataKey="sell_price"
-                        name="Giá bán"
+                        name={mainPriceLabel(item) || 'Giá bán'}
                         stroke="#1d4ed8"
                         strokeWidth={2.5}
                         dot={{ r: 4, fill: '#1d4ed8' }}
@@ -168,7 +169,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                         <Line
                           type="monotone"
                           dataKey="secondary_price"
-                          name={item.secondary_label || 'Giá phụ'}
+                          name={secondaryLabel(item)}
                           stroke="#d97706"
                           strokeWidth={2}
                           dot={{ r: 3.5 }}
@@ -187,7 +188,7 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                       <th className="px-4 py-2.5 text-left font-semibold">Ngày hiệu lực</th>
                       <th className="px-4 py-2.5 text-left font-semibold">Phiên bản</th>
                       {hasWorkerPrice && <th className="px-4 py-2.5 text-right font-semibold">Đơn giá CN</th>}
-                      <th className="px-4 py-2.5 text-right font-semibold">Giá bán</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">{mainPriceLabel(item) || 'Giá bán'}</th>
                       <th className="px-4 py-2.5 text-right font-semibold">Biến động kỳ trước</th>
                     </tr>
                   </thead>

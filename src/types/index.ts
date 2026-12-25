@@ -132,6 +132,8 @@ export interface DiffItemPreview {
   old_price: number | null;
   new_price: number | null;
   change_pct: number | null;
+  /** Biến động lớn nhất trong mọi cột giá (giữ dấu), kể cả giá CN và giá phụ */
+  max_change_pct: number | null;
   unit: string;
   /** Thay đổi của các cột giá ngoài giá bán, VD: "Giá CN: 100 → 120" */
   detail?: string;

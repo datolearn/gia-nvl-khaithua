@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatMoney } from '@/lib/text';
+import { stampCopy, type CopyContext } from '@/lib/priceText';
 import { parseAmount } from '@/lib/numberInput';
 import { findLaborTier, laborCost, laborFormula, type CartonRates } from '@/lib/cartonRates';
 
@@ -30,6 +31,7 @@ interface CartonCalculatorPanelProps {
   /** 5-layer price, 0 when unknown */
   defaultPricePerM2: number;
   externalPreset?: CartonPresetInput | null;
+  copyContext: CopyContext;
 }
 
 const QUICK_PCS = [12, 25, 50, 80, 100, 150, 200, 240, 360, 500];
@@ -45,6 +47,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
   rates,
   defaultPricePerM2,
   externalPreset,
+  copyContext,
 }) => {
   const [layerType, setLayerType] = useState<'3' | '5'>('5');
   const [unitMode, setUnitMode] = useState<'m' | 'cm'>('m');
@@ -174,7 +177,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
 
   const handleCopy = async () => {
     if (!result) return;
-    const text = [
+    const summary = [
       `Thùng carton ${layerType} lớp (${result.wM}×${result.lM}×${result.hM} m | ${result.m2.toFixed(3)} m² | ${formatMoney(result.pricePerM2)} đ/m²)`,
       `${result.pcs} pc/thùng`,
       `Vỏ VAT: ${formatMoney(Math.round(result.boxWithVat))}đ`,
@@ -182,6 +185,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
       `Tổng/thùng: ${formatMoney(Math.round(result.totalBox))}đ`,
       `Tổng/túi (gồm băng dính ${formatMoney(result.tapeFee)}đ): ${formatMoney(Math.round(result.totalPerBag))} đ/túi`,
     ].join(' | ');
+    const text = stampCopy(summary, copyContext);
     try {
       await navigator.clipboard.writeText(text);
     } catch {

@@ -33,6 +33,15 @@ import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types'
 import { ManhMatrix } from '@/components/ManhMatrix';
 import { searchItems } from '@/lib/search';
 import { addRecentItem, loadManhView, loadRecentItems, saveManhView, type ManhView } from '@/lib/viewPrefs';
+import {
+  GENERIC_SECONDARY_LABEL,
+  formatCopyText,
+  formatWorkerCopyText,
+  mainPriceLabel,
+  secondaryHeader,
+  secondaryLabel,
+  type CopyContext,
+} from '@/lib/priceText';
 import { formatDateVN, formatMoney } from '@/lib/text';
 import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
@@ -122,18 +131,6 @@ const QUICK_HINTS: Record<string, string[]> = {
 
 type SortField = 'default' | 'gsm' | 'width_cm' | 'worker_price' | 'sell_price' | 'price_change_pct';
 type SortDir = 'asc' | 'desc';
-
-function formatCopyText(item: PriceItem): string {
-  const parts: string[] = [];
-  if (item.sub_group) parts.push(`[${item.sub_group}]`);
-  if (item.section && item.section !== item.sub_group && !item.gsm) parts.push(`(${item.section})`);
-  parts.push(item.item_name);
-  if (item.spec && !item.gsm) parts.push(`— ${item.spec}`);
-  const prices: string[] = [];
-  if (item.worker_price !== null) prices.push(`CN: ${formatMoney(item.worker_price, item.currency)}`);
-  if (item.sell_price !== null) prices.push(`Bán: ${formatMoney(item.sell_price, item.currency)} ${item.unit}`);
-  return `${parts.join(' ')} | ${prices.join(' · ')}`;
-}
 
 /** "Trắng XA (白 XA)" -> "XA", but keep "NB (50<60g)" since three types share the name NB. */
 function shortManhLabel(name: string): string {
@@ -445,6 +442,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const hasWorkerCol = useMemo(() => filteredItems.some((i) => i.worker_price !== null), [filteredItems]);
   const hasLeaderCol = useMemo(() => filteredItems.some((i) => i.leader_price !== null), [filteredItems]);
   const hasSecondaryCol = useMemo(() => filteredItems.some((i) => i.secondary_price !== null), [filteredItems]);
+  const secondaryTitle = useMemo(() => secondaryHeader(filteredItems), [filteredItems]);
   const hasChangeCol = useMemo(
     () => filteredItems.some((i) => i.price_change_pct !== null && i.price_change_pct !== 0),
     [filteredItems]
@@ -578,10 +576,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
     }
   };
 
-  const handleCopyItem = async (item: PriceItem, e?: React.MouseEvent) => {
+  const copyContextOf = (item: PriceItem): CopyContext => {
+    if (!searchAllCategories) return { effectiveDate: currentVersion?.effective_date, isOld: isOldVersion };
+    const activeId = categories.find((c) => c.code === item.category_code)?.active_version_id;
+    return { effectiveDate: versions.find((v) => v.id === activeId)?.effective_date };
+  };
+
+  const handleCopyItem = async (item: PriceItem, e?: React.MouseEvent, price: 'sell' | 'worker' = 'sell') => {
     e?.stopPropagation();
     rememberItem(item);
-    const txt = formatCopyText(item);
+    const txt = price === 'worker' ? formatWorkerCopyText(item, copyContextOf(item)) : formatCopyText(item, copyContextOf(item));
     try {
       await navigator.clipboard.writeText(txt);
     } catch {
@@ -592,7 +596,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
       document.execCommand('copy');
       ta.remove();
     }
-    const key = `${item.category_code}|${item.item_key}`;
+    const key = `${item.category_code}|${item.item_key}${price === 'worker' ? '|cn' : ''}`;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
   };
@@ -1286,9 +1290,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
           <NvlPhuBoardView
             categoryCode={selectedCategory.code as 'nvl_quai' | 'nvl_vkd_pe' | 'nvl_opp'}
             items={filteredItems}
-            totalCount={sourceItems.length}
+            allItems={sourceItems}
             notes={currentNotes}
             version={currentVersion}
+            isOldVersion={isOldVersion}
             compact={compact}
             onOpenHistory={onOpenHistory}
           />
@@ -1296,12 +1301,20 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
         {/* Interactive Carton 5-layer Calculator */}
         {isCartonCategory && (
-          <CartonCalculatorPanel rates={cartonRates} defaultPricePerM2={cartonDefaultPricePerM2} externalPreset={cartonPreset} />
+          <CartonCalculatorPanel
+            rates={cartonRates}
+            defaultPricePerM2={cartonDefaultPricePerM2}
+            externalPreset={cartonPreset}
+            copyContext={{ effectiveDate: currentVersion?.effective_date, isOld: isOldVersion }}
+          />
         )}
 
         {/* Interactive LCL & Air Shipment Calculator */}
         {isShipmentCategory && (
-          <ShipmentCalculatorPanel items={sourceItems} />
+          <ShipmentCalculatorPanel
+            items={sourceItems}
+            copyContext={{ effectiveDate: currentVersion?.effective_date, isOld: isOldVersion }}
+          />
         )}
 
         {/* Exact Manh PP Result Hero Card */}
@@ -1515,7 +1528,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                         </>
                       ) : (
                         <>
-                          <th className="px-3.5 py-2.5 text-left font-bold whitespace-nowrap w-full min-w-[320px]">
+                          <th className={`px-3.5 py-2.5 text-left font-bold whitespace-nowrap w-full ${searchAllCategories ? 'min-w-[220px]' : 'min-w-[320px]'}`}>
                             Tên hạng mục / Công đoạn
                           </th>
                           {!showGiaCongLayout && (
@@ -1545,7 +1558,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
                         Giá bán{renderSortIcon('sell_price')}
                       </th>
                       {hasSecondaryCol && (
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">Giá cũ</th>
+                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap min-w-[96px]">
+                          {secondaryTitle}
+                        </th>
                       )}
                       <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap min-w-[68px]">ĐVT</th>
                       {hasChangeCol && (
@@ -1613,7 +1628,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
                             </>
                           ) : (
                             <>
-                              <td className={`${rowPad} text-slate-900 min-w-[320px]`}>
+                              <td className={`${rowPad} text-slate-900 ${searchAllCategories ? 'min-w-[220px]' : 'min-w-[320px]'}`}>
                                 <div className="font-semibold leading-snug break-words">{item.item_name}</div>
                                 {showGiaCongLayout && item.spec && (
                                   <div className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">
@@ -1638,21 +1653,50 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           )}
                           {hasWorkerCol && (
                             <td className={`${rowPad} text-right font-mono font-bold text-emerald-700 whitespace-nowrap`}>
-                              {formatMoney(item.worker_price, item.currency)}
+                              <span className="inline-flex items-center justify-end gap-1 align-middle">
+                                {item.worker_price !== null && (
+                                  <button
+                                    onClick={(e) => handleCopyItem(item, e, 'worker')}
+                                    className={`p-1 rounded-md transition cursor-pointer ${
+                                      copiedKey === `${rowKey}|cn`
+                                        ? 'text-emerald-700 bg-emerald-100'
+                                        : 'text-slate-400 hover:text-emerald-800 hover:bg-emerald-100'
+                                    }`}
+                                    title="Copy đơn giá công nhân (nội bộ, không gửi khách)"
+                                  >
+                                    {copiedKey === `${rowKey}|cn` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                  </button>
+                                )}
+                                {formatMoney(item.worker_price, item.currency)}
+                              </span>
                             </td>
                           )}
                           <td className={`${rowPad} text-right font-mono text-[15px] font-bold text-blue-800 bg-blue-50/40 whitespace-nowrap`}>
-                            {formatMoney(item.sell_price, item.currency)}
+                            <span className="inline-flex items-center justify-end gap-1 align-middle">
+                              <button
+                                onClick={(e) => handleCopyItem(item, e)}
+                                className={`p-1 rounded-md transition cursor-pointer ${
+                                  isCopied ? 'text-emerald-700 bg-emerald-100' : 'text-blue-700 hover:bg-blue-100'
+                                }`}
+                                title="Copy giá bán để dán Zalo / Excel"
+                              >
+                                {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                              </button>
+                              {formatMoney(item.sell_price, item.currency)}
+                            </span>
+                            {mainPriceLabel(item) && (
+                              <div className="font-sans text-[12px] font-medium text-slate-600">{mainPriceLabel(item)}</div>
+                            )}
                           </td>
                           {hasSecondaryCol && (
-                            <td className={`${rowPad} text-right font-mono text-xs text-slate-600 whitespace-nowrap`}>
+                            <td className={`${rowPad} text-right font-mono text-[13.5px] text-slate-600 whitespace-nowrap`}>
                               {item.secondary_price !== null ? (
                                 <div>
                                   <div className="font-semibold text-slate-700">
                                     {formatMoney(item.secondary_price, item.currency)}
                                   </div>
-                                  {item.secondary_label && (
-                                    <div className="text-[11px] text-slate-400">{item.secondary_label}</div>
+                                  {secondaryTitle === GENERIC_SECONDARY_LABEL && (
+                                    <div className="font-sans text-[12px] text-slate-600">{secondaryLabel(item)}</div>
                                   )}
                                 </div>
                               ) : (
@@ -1687,17 +1731,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
                           )}
                           <td className={`${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'} text-center whitespace-nowrap`}>
                             <div className="inline-flex items-center gap-0.5">
-                              <button
-                                onClick={(e) => handleCopyItem(item, e)}
-                                className={`p-1.5 rounded-lg transition cursor-pointer ${
-                                  isCopied
-                                    ? 'text-emerald-700 bg-emerald-100'
-                                    : 'text-slate-500 hover:text-blue-700 hover:bg-blue-100/70'
-                                }`}
-                                title="Copy nhanh đơn giá để dán Zalo / Excel"
-                              >
-                                {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                              </button>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
