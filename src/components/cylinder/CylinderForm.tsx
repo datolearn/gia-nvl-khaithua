@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { AlertCircle, FileText, Loader2, Send, UploadCloud, X } from 'lucide-react';
+import { AlertCircle, FileCheck, Loader2, Send, UploadCloud, X } from 'lucide-react';
 import type { CylinderOrder, CylinderOrderFields } from '@/types';
-import { cylinderError, MAX_CYLINDER_FILE_BYTES, parseCm, parseColors } from '@/lib/cylinder';
+import { cylinderError, designFileType, MAX_CYLINDER_FILE_BYTES, parseCm, parseColors } from '@/lib/cylinder';
 import { createCylinderOrder, updateCylinderOrder } from '@/lib/cylinderService';
 import { formatFileSize } from '@/lib/text';
 
@@ -20,10 +20,6 @@ const INPUT =
 const cmText = (n: number | null | undefined) => (n ? String(n).replace('.', ',') : '');
 
 const suggestions = (base: string[], used: string[]) => Array.from(new Set([...base, ...used.filter(Boolean)]));
-
-async function isPdf(file: File): Promise<boolean> {
-  return (await file.slice(0, 1024).text()).includes('%PDF-');
-}
 
 export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSaved, onClose }) => {
   const [name, setName] = useState(order?.name ?? '');
@@ -50,8 +46,8 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
     setError(null);
     if (picked.size > MAX_CYLINDER_FILE_BYTES) {
       setError(`File nặng ${formatFileSize(picked.size)}, tối đa là 25 MB.`);
-    } else if (!(await isPdf(picked))) {
-      setError('File thiết kế phải là PDF.');
+    } else if (!(await designFileType(picked))) {
+      setError('File thiết kế phải là PDF hoặc ảnh JPG, JPEG, PNG.');
     } else {
       setFile(picked);
     }
@@ -72,7 +68,7 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
     if (bad) return setError(`${bad[0]}: nhập số cm lớn hơn 0, ví dụ 44 hoặc 44,5.`);
     if (colors.length === 0) return setError('Nhập ít nhất một màu ở Căn cứ in ấn.');
     if (colors.length > 20) return setError('Tối đa 20 màu cho một đơn.');
-    if (!order && !file) return setError('Chọn file thiết kế PDF trước khi gửi.');
+    if (!order && !file) return setError('Chọn file thiết kế trước khi gửi.');
 
     const fields: CylinderOrderFields = {
       name: name.trim(),
@@ -169,13 +165,13 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
             className="flex items-center gap-3 p-4 rounded-xl border-2 border-dashed border-orange-300 bg-orange-50/60 hover:bg-orange-50 cursor-pointer focus-within:border-orange-600"
           >
             {file || order ? (
-              <FileText className="w-6 h-6 text-rose-600 shrink-0" />
+              <FileCheck className="w-6 h-6 text-rose-600 shrink-0" />
             ) : (
               <UploadCloud className="w-6 h-6 text-orange-600 shrink-0" />
             )}
             <span className="min-w-0 flex-1">
               <span className="block text-[14px] font-bold text-slate-900 truncate">
-                {file?.name ?? order?.file_name ?? 'Chọn file thiết kế PDF'}
+                {file?.name ?? order?.file_name ?? 'Chọn file thiết kế: PDF hoặc ảnh JPG, JPEG, PNG'}
               </span>
               <span className="block text-[13px] text-slate-600">
                 {file
@@ -187,7 +183,7 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
             </span>
             <input
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
               className="sr-only"
               onChange={(e) => {
                 pickFile(e.target.files?.[0]);

@@ -9,7 +9,9 @@ import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
 import { buildSearchText, formatPct } from '../src/lib/text';
-import { cylinderAlerts, cylinderMessage, parseCm, parseColors } from '../src/lib/cylinder';
+import {
+  cylinderAlerts, cylinderMessage, designFileType, filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
+} from '../src/lib/cylinder';
 import type { CylinderOrder, PriceItem } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
@@ -28,11 +30,11 @@ function cylinder(over: Partial<CylinderOrder>): CylinderOrder {
     structure: 'Bọc viền Piping', mouth_fold_cm: 3, handle_gap_cm: 12, film: 'OPP mờ', has_sample: false,
     colors: ['K', 'P534C', 'P2040C'], invoice_company: 'Khải Thừa', needed_by: null, note: '',
     file_path: 'a/1.pdf', file_name: 'a.pdf', file_size: 1, status: 'new', status_at: '', revision: 1,
-    revised_at: null, created_by: '', created_at: '', ...over,
+    revised_at: null, created_by: 'dan', sender_name: 'Dan', sender_department: '', created_at: '', ...over,
   };
 }
 
-const tests: Record<string, () => void> = {
+const tests: Record<string, () => void | Promise<void>> = {
   'price lists group rows under headings without losing or reordering any'() {
     const rows = [
       item({ item_key: '1', sub_group: 'Túi viền', section: 'May quai' }),
@@ -200,19 +202,52 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(parseColors(' , '), []);
   },
 
+  async 'cylinder design files are recognised by content, not by name'() {
+    const ext = async (...bytes: number[]) => (await designFileType(new Blob([new Uint8Array(bytes)])))?.ext;
+    assert.equal(await ext(0xff, 0xd8, 0xff, 0xe0), 'jpg');
+    assert.equal(await ext(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), 'png');
+    assert.equal((await designFileType(new Blob(['\n%PDF-1.7'])))?.mime, 'application/pdf');
+    assert.equal(await designFileType(new Blob(['GIF89a'])), null);
+    assert.equal(await designFileType(new Blob([])), null);
+  },
+
   'cylinder alerts reach the right person once'() {
     const o = cylinder({});
-    assert.equal(cylinderAlerts(null, [o], 'buyer').length, 1);
-    assert.deepEqual(cylinderAlerts(null, [cylinder({ status: 'received' })], 'buyer'), []);
-    assert.deepEqual(cylinderAlerts(null, [o], 'owner'), []);
-    assert.deepEqual(cylinderAlerts([o], [o], 'buyer'), []);
-    assert.equal(cylinderAlerts([], [o], 'buyer').length, 1);
-    assert.deepEqual(cylinderAlerts([], [o], 'owner'), []);
+    assert.equal(cylinderAlerts(null, [o], 'buyer', 'dan').length, 1);
+    assert.deepEqual(cylinderAlerts(null, [cylinder({ status: 'received' })], 'buyer', 'dan'), []);
+    assert.deepEqual(cylinderAlerts(null, [o], 'owner', 'dan'), []);
+    assert.deepEqual(cylinderAlerts([o], [o], 'buyer', 'dan'), []);
+    assert.equal(cylinderAlerts([], [o], 'buyer', 'dan').length, 1);
+    assert.deepEqual(cylinderAlerts([], [o], 'owner', 'dan'), []);
     const revised = cylinder({ revision: 2 });
-    assert.match(cylinderAlerts([o], [revised], 'buyer')[0], /vừa được sửa/);
-    assert.deepEqual(cylinderAlerts([cylinder({ status: 'received' })], [revised], 'owner'), []);
-    assert.match(cylinderAlerts([o], [cylinder({ status: 'cancelled' })], 'buyer')[0], /đã bị hủy/);
-    assert.match(cylinderAlerts([o], [cylinder({ status: 'ordered' })], 'owner')[0], /Đã đặt trục/);
+    assert.match(cylinderAlerts([o], [revised], 'buyer', 'dan')[0], /vừa được sửa/);
+    assert.deepEqual(cylinderAlerts([cylinder({ status: 'received' })], [revised], 'owner', 'dan'), []);
+    assert.match(cylinderAlerts([o], [cylinder({ status: 'cancelled' })], 'buyer', 'dan')[0], /đã bị hủy/);
+    assert.match(cylinderAlerts([o], [cylinder({ status: 'ordered' })], 'owner', 'dan')[0], /Đã đặt trục/);
+    const lan = cylinder({ id: 'b', created_by: 'lan', sender_name: 'Lan', sender_department: 'KD' });
+    assert.match(cylinderAlerts([], [lan], 'owner', 'dan')[0], /Lan \(KD\) gửi/);
+    assert.match(cylinderAlerts([], [lan], 'buyer', 'mua')[0], /Lan \(KD\) gửi/);
+    assert.deepEqual(cylinderAlerts([], [lan], 'sender', 'lan'), []);
+    assert.match(cylinderAlerts([lan], [{ ...lan, status: 'arrived' }], 'sender', 'lan')[0], /Trục đã về/);
+  },
+
+  'cylinder filters combine sender, time, late orders and sorting'() {
+    const now = Date.parse('2026-12-26T03:00:00Z');
+    const list = [
+      cylinder({ id: '3', order_no: 3, created_by: 'lan', sender_name: 'Lan', created_at: '2026-12-25T00:00:00Z', needed_by: '2027-01-05' }),
+      cylinder({ id: '2', order_no: 2, created_by: 'lan', sender_name: 'Lan', created_at: '2026-12-01T00:00:00Z', needed_by: '2026-12-20' }),
+      cylinder({ id: '1', order_no: 1, created_at: '2026-11-01T00:00:00Z', needed_by: '2026-12-10', status: 'arrived' }),
+      cylinder({ id: '0', order_no: 0, created_at: '2026-12-24T00:00:00Z' }),
+    ];
+    const ids = (f: Partial<typeof NO_CYLINDER_FILTERS>) =>
+      filterCylinderOrders(list, { ...NO_CYLINDER_FILTERS, ...f }, now, '2026-12-26').map((o) => o.id).join('');
+    assert.equal(ids({}), '3210');
+    assert.equal(ids({ senderId: 'lan' }), '32');
+    assert.equal(ids({ days: 7 }), '30');
+    assert.equal(ids({ lateOnly: true }), '2');
+    assert.equal(ids({ query: 'lan p534c' }), '32');
+    assert.equal(ids({ sort: 'needed' }), '1230');
+    assert.equal(ids({ sort: 'oldest' }), '0123');
   },
 
   'quick edit keeps keys, sections and worker prices'() {
@@ -232,6 +267,6 @@ const tests: Record<string, () => void> = {
 };
 
 for (const [name, run] of Object.entries(tests)) {
-  run();
+  await run();
   console.log(`✓ ${name}`);
 }

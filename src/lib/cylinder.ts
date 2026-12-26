@@ -1,5 +1,5 @@
 import type { CylinderOrder, CylinderRole, CylinderStatus } from '@/types';
-import { formatDateVN, formatMoney } from './text';
+import { formatDateVN, formatMoney, removeVietnameseTones, todayIso } from './text';
 
 export const CYLINDER_STATUS: Record<CylinderStatus, { label: string; color: string }> = {
   new: { label: 'Mới gửi', color: 'bg-rose-100 text-rose-800' },
@@ -13,6 +13,28 @@ export const CYLINDER_STATUS: Record<CylinderStatus, { label: string; color: str
 export const CYLINDER_STEPS: CylinderStatus[] = ['new', 'received', 'ordered', 'arrived'];
 
 export const MAX_CYLINDER_FILE_BYTES = 25 * 1024 * 1024;
+
+/** Must match the types the `cylinder-files` bucket accepts. */
+const DESIGN_FILE_TYPES = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+} as const;
+
+/** What the file really is, from its first bytes: the name and the type Windows reports can be wrong. */
+export async function designFileType(file: Blob): Promise<{ ext: string; mime: string } | null> {
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  const startsWith = (...bytes: number[]) => bytes.every((b, i) => head[i] === b);
+  let ext: keyof typeof DESIGN_FILE_TYPES;
+  if (startsWith(0xff, 0xd8, 0xff)) ext = 'jpg';
+  else if (startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) ext = 'png';
+  // A PDF may have a few bytes before its header
+  else if (new TextDecoder('latin1').decode(head).includes('%PDF-')) ext = 'pdf';
+  else return null;
+  return { ext, mime: DESIGN_FILE_TYPES[ext] };
+}
+
+export const isImageDesign = (o: Pick<CylinderOrder, 'file_path'>) => /\.(jpg|png)$/.test(o.file_path);
 
 /** A length in cm: "44", "44,5" or "44.5". Undefined when it is not a usable number. */
 export function parseCm(raw: string): number | undefined {
@@ -48,6 +70,70 @@ export function filmText(film: string): string {
   return /^màng\b/i.test(film) ? `In ${film}` : `In màng ${film}`;
 }
 
+/** "Lan (KD)": the department tells apart two people with the same name. */
+export function senderLabel(o: Pick<CylinderOrder, 'sender_name' | 'sender_department'>): string {
+  const name = o.sender_name || 'Không rõ';
+  return o.sender_department ? `${name} (${o.sender_department})` : name;
+}
+
+export const isOpenOrder = (o: CylinderOrder) =>
+  o.status === 'new' || o.status === 'received' || o.status === 'ordered';
+
+/** Still not here although the day it was needed has passed. */
+export const isLateOrder = (o: CylinderOrder, today = todayIso()) =>
+  isOpenOrder(o) && o.needed_by !== null && o.needed_by < today;
+
+export type CylinderSort = 'newest' | 'oldest' | 'needed';
+
+export interface CylinderFilters {
+  query: string;
+  /** Account id, or '' for everyone */
+  senderId: string;
+  /** Sent within this many days, 0 for any time */
+  days: number;
+  lateOnly: boolean;
+  sort: CylinderSort;
+}
+
+export const NO_CYLINDER_FILTERS: CylinderFilters = {
+  query: '',
+  senderId: '',
+  days: 0,
+  lateOnly: false,
+  sort: 'newest',
+};
+
+/** Everything except the status, which the view counts separately. */
+export function filterCylinderOrders(
+  orders: CylinderOrder[],
+  f: CylinderFilters,
+  now = Date.now(),
+  today = todayIso()
+): CylinderOrder[] {
+  const tokens = removeVietnameseTones(f.query).split(/\s+/).filter(Boolean);
+  const since = f.days > 0 ? now - f.days * 86_400_000 : null;
+  const found = orders.filter((o) => {
+    if (f.senderId && o.created_by !== f.senderId) return false;
+    if (since !== null && new Date(o.created_at).getTime() < since) return false;
+    if (f.lateOnly && !isLateOrder(o, today)) return false;
+    const hay = removeVietnameseTones(
+      [
+        o.name, formatBagSize(o), o.structure, o.film, o.colors.join(' '), o.invoice_company, o.note,
+        o.sender_name, o.sender_department,
+      ].join(' ')
+    );
+    return tokens.every((t) => hay.includes(t));
+  });
+  return found.sort((a, b) => {
+    if (f.sort === 'oldest') return a.order_no - b.order_no;
+    if (f.sort === 'needed' && a.needed_by !== b.needed_by) {
+      // Orders without a date go last
+      return (a.needed_by ?? '9999') < (b.needed_by ?? '9999') ? -1 : 1;
+    }
+    return b.order_no - a.order_no;
+  });
+}
+
 /** The same 8-point message Daniel sends on Zalo and by email. */
 export function cylinderMessage(o: CylinderOrder): string {
   const lines = [
@@ -73,7 +159,8 @@ export function cylinderMessage(o: CylinderOrder): string {
 export function cylinderAlerts(
   prev: CylinderOrder[] | null,
   next: CylinderOrder[],
-  role: CylinderRole
+  role: CylinderRole,
+  userId: string
 ): string[] {
   if (role === 'buyer') {
     const waiting = next.filter((o) => o.status === 'new');
@@ -81,7 +168,7 @@ export function cylinderAlerts(
       if (waiting.length === 0) return [];
       return [
         waiting.length === 1
-          ? `Có đơn đặt trục in chờ nhận: ${waiting[0].name}`
+          ? `Có đơn đặt trục in chờ nhận: ${waiting[0].name}, ${senderLabel(waiting[0])} gửi`
           : `Có ${waiting.length} đơn đặt trục in chờ nhận`,
       ];
     }
@@ -93,11 +180,15 @@ export function cylinderAlerts(
   for (const o of next) {
     const old = before.get(o.id);
     if (role === 'buyer') {
-      if (!old && o.status === 'new') alerts.push(`Đơn đặt trục in mới: ${o.name}`);
+      if (!old && o.status === 'new') alerts.push(`Đơn đặt trục in mới: ${o.name}, ${senderLabel(o)} gửi`);
       else if (old && o.revision > old.revision) alerts.push(`Đơn trục in ${o.name} vừa được sửa, hãy xem lại`);
       else if (old && old.status !== 'cancelled' && o.status === 'cancelled') alerts.push(`Đơn trục in ${o.name} đã bị hủy`);
       else if (old?.status === 'cancelled' && o.status === 'new') alerts.push(`Đơn trục in ${o.name} được mở lại`);
-    } else if (old && o.revision === old.revision && o.status !== old.status) {
+    } else if (!old) {
+      if (role === 'owner' && o.created_by !== userId) {
+        alerts.push(`Đơn đặt trục in mới: ${o.name}, ${senderLabel(o)} gửi`);
+      }
+    } else if (o.revision === old.revision && o.status !== old.status) {
       alerts.push(`Trục in ${o.name}: ${CYLINDER_STATUS[o.status].label}`);
     }
   }

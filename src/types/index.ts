@@ -148,11 +148,14 @@ export interface PriceHistoryPoint {
   secondary_price: number | null;
 }
 
-/** 'owner' sends print cylinder orders, 'buyer' buys the cylinders. Nobody else can see them. */
-export type CylinderRole = 'owner' | 'buyer';
+/**
+ * 'owner' manages print cylinder orders and 'buyer' buys the cylinders: both see every order.
+ * 'sender' sends orders and sees only their own. Nobody else can see any.
+ */
+export type CylinderRole = 'owner' | 'buyer' | 'sender';
 export type CylinderStatus = 'new' | 'received' | 'ordered' | 'arrived' | 'cancelled';
 
-/** The part of an order the owner fills in. */
+/** The part of an order the sender fills in. */
 export interface CylinderOrderFields {
   name: string;
   width_cm: number;
@@ -181,5 +184,7 @@ export interface CylinderOrder extends CylinderOrderFields {
   revision: number;
   revised_at: string | null;
   created_by: string;
+  sender_name: string;
+  sender_department: string;
   created_at: string;
 }

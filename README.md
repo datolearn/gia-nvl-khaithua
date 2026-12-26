@@ -13,10 +13,11 @@
   - **Biểu đồ lịch sử giá**: Bấm vào bất kỳ dòng NVL nào để xem biểu đồ & bảng biến động giá qua các đợt cập nhật.
 - **Kho Tài liệu gốc (Lớp 2)**:
   - Xem trực tiếp bản scan **PDF có chữ ký duyệt**, **Ảnh** (`Gía in flexo.jpg`), **Word** (`ĐƠN GIÁ GIA CÔNG BAO TH.docx`), và **Excel quy định** ngay trong app (tự động ẩn các sheet nội bộ).
-- **Đặt trục in** (chỉ 2 người xem được):
-  - Người gửi đơn nhập thông tin túi, mã màu và file thiết kế PDF; người phụ trách mua trục nhận đơn và cập nhật trạng thái (`Mới gửi → Đã nhận → Đã đặt trục → Trục đã về`).
-  - Quyền xem nằm ở bảng `cylinder_access` trên Supabase, không theo vai trò Admin. Người gửi đơn chỉ định người phụ trách ngay trong tab **Đặt trục in**; đổi người gửi đơn thì sửa dòng `owner` trong Supabase.
-  - Admin khác không đổi được mật khẩu của 2 tài khoản này (chặn trong Edge Function `admin-users`).
+- **Đặt trục in** (chỉ những người được chỉ định mới thấy):
+  - Người gửi nhập thông tin túi, mã màu và file thiết kế (PDF hoặc ảnh JPG, PNG); người phụ trách mua trục nhận đơn và cập nhật trạng thái (`Mới gửi → Đã nhận → Đã đặt trục → Trục đã về`).
+  - Người quản lý và người phụ trách xem mọi đơn. Nhân viên được gửi đơn chỉ xem đơn của mình.
+  - Quyền xem nằm ở bảng `cylinder_access` và `cylinder_senders` trên Supabase, không theo vai trò Admin. Người quản lý chọn người ngay trong tab **Đặt trục in**; đổi người quản lý thì sửa dòng `owner` trong Supabase.
+  - Admin khác không đổi được mật khẩu của người quản lý và người phụ trách (chặn trong Edge Function `admin-users`).
   - Đơn và file không lưu vào cache offline.
 - **Bảo mật & Offline thông minh**:
   - Phân quyền **Admin** & **Nhân viên** (tắt tự đăng ký). Khi Admin khóa tài khoản, hệ thống lập tức chặn phiên đăng nhập và xóa cache cục bộ ở lần mở app có mạng tiếp theo.
