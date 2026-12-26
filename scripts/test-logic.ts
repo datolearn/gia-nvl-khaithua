@@ -9,7 +9,8 @@ import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
 import { buildSearchText, formatPct } from '../src/lib/text';
-import type { PriceItem } from '../src/types';
+import { cylinderAlerts, cylinderMessage, parseCm, parseColors } from '../src/lib/cylinder';
+import type { CylinderOrder, PriceItem } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
   const base: PriceItem = {
@@ -19,6 +20,16 @@ function item(over: Partial<PriceItem>): PriceItem {
     sheet_effective_date: '', note: '', search_text: '', sort_order: 1, ...over,
   };
   return { ...base, search_text: over.search_text ?? buildSearchText(base.sub_group, base.section, base.item_name, base.spec) };
+}
+
+function cylinder(over: Partial<CylinderOrder>): CylinderOrder {
+  return {
+    id: 'a', order_no: 1, name: 'HYPER CACHER', width_cm: 44, height_cm: 39, gusset_cm: 20,
+    structure: 'Bọc viền Piping', mouth_fold_cm: 3, handle_gap_cm: 12, film: 'OPP mờ', has_sample: false,
+    colors: ['K', 'P534C', 'P2040C'], invoice_company: 'Khải Thừa', needed_by: null, note: '',
+    file_path: 'a/1.pdf', file_name: 'a.pdf', file_size: 1, status: 'new', status_at: '', revision: 1,
+    revised_at: null, created_by: '', created_at: '', ...over,
+  };
 }
 
 const tests: Record<string, () => void> = {
@@ -165,6 +176,43 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(run({ gia_nvl_saved_creds_v1: old }), { gia_nvl_saved_login_id_v1: 'ĐAN_XNK' });
     assert.deepEqual(run({ gia_nvl_saved_creds_v1: '%%%' }), {});
     assert.deepEqual(run({ other: '1' }), { other: '1' });
+  },
+
+  'cylinder message matches the 8-point Zalo template'() {
+    assert.equal(
+      cylinderMessage(cylinder({})),
+      [
+        'Tên: HYPER CACHER', '1, Kích thước túi: W44xH39xG20 (cm)', '2, Cấu trúc: Bọc viền Piping',
+        '3, Gấp miệng: 3 cm', '4, Khoảng cách 2 quai: 12 cm', '5, In màng OPP mờ', '6, Khách không có túi mẫu',
+        '7, Căn cứ in ấn: K, P534C, P2040C', '8, Hóa đơn xuất cho cty: Khải Thừa',
+      ].join('\n')
+    );
+    const other = cylinderMessage(cylinder({ gusset_cm: null, width_cm: 44.5, needed_by: '2027-01-05', note: 'Gấp' }));
+    assert.match(other, /W44,5xH39 \(cm\)/);
+    assert.match(other, /Ngày cần trục: 05\/01\/2027\nGhi chú: Gấp$/);
+  },
+
+  'cylinder form reads sizes and colours as typed'() {
+    assert.deepEqual(['44', '44,5', '44.5 cm', '', '0', '-3', '4x', '1.234,5'].map(parseCm), [
+      44, 44.5, 44.5, undefined, undefined, undefined, undefined, undefined,
+    ]);
+    assert.deepEqual(parseColors(' K, P534C;P2040C,, k '), ['K', 'P534C', 'P2040C']);
+    assert.deepEqual(parseColors(' , '), []);
+  },
+
+  'cylinder alerts reach the right person once'() {
+    const o = cylinder({});
+    assert.equal(cylinderAlerts(null, [o], 'buyer').length, 1);
+    assert.deepEqual(cylinderAlerts(null, [cylinder({ status: 'received' })], 'buyer'), []);
+    assert.deepEqual(cylinderAlerts(null, [o], 'owner'), []);
+    assert.deepEqual(cylinderAlerts([o], [o], 'buyer'), []);
+    assert.equal(cylinderAlerts([], [o], 'buyer').length, 1);
+    assert.deepEqual(cylinderAlerts([], [o], 'owner'), []);
+    const revised = cylinder({ revision: 2 });
+    assert.match(cylinderAlerts([o], [revised], 'buyer')[0], /vừa được sửa/);
+    assert.deepEqual(cylinderAlerts([cylinder({ status: 'received' })], [revised], 'owner'), []);
+    assert.match(cylinderAlerts([o], [cylinder({ status: 'cancelled' })], 'buyer')[0], /đã bị hủy/);
+    assert.match(cylinderAlerts([o], [cylinder({ status: 'ordered' })], 'owner')[0], /Đã đặt trục/);
   },
 
   'quick edit keeps keys, sections and worker prices'() {

@@ -147,3 +147,39 @@ export interface PriceHistoryPoint {
   worker_price: number | null;
   secondary_price: number | null;
 }
+
+/** 'owner' sends print cylinder orders, 'buyer' buys the cylinders. Nobody else can see them. */
+export type CylinderRole = 'owner' | 'buyer';
+export type CylinderStatus = 'new' | 'received' | 'ordered' | 'arrived' | 'cancelled';
+
+/** The part of an order the owner fills in. */
+export interface CylinderOrderFields {
+  name: string;
+  width_cm: number;
+  height_cm: number;
+  gusset_cm: number | null;
+  structure: string;
+  mouth_fold_cm: number | null;
+  handle_gap_cm: number | null;
+  film: string;
+  has_sample: boolean;
+  colors: string[];
+  invoice_company: string;
+  needed_by: string | null;
+  note: string;
+}
+
+export interface CylinderOrder extends CylinderOrderFields {
+  id: string;
+  order_no: number;
+  file_path: string;
+  file_name: string;
+  file_size: number;
+  status: CylinderStatus;
+  status_at: string;
+  /** Goes up every time the content changes after sending */
+  revision: number;
+  revised_at: string | null;
+  created_by: string;
+  created_at: string;
+}
