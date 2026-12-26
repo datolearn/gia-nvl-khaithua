@@ -15,6 +15,7 @@ import {
   Award,
   Sparkles,
   Coffee,
+  Cylinder,
 } from 'lucide-react';
 import packageJson from '../package.json';
 import type {
@@ -48,6 +49,8 @@ import { UpdateBanner } from '@/components/UpdateBanner';
 import { LookupView } from '@/components/LookupView';
 import { DocumentVaultView } from '@/components/DocumentVaultView';
 import { AdminView } from '@/components/AdminView';
+import { CylinderView } from '@/components/cylinder/CylinderView';
+import { useCylinderOrders } from '@/lib/useCylinderOrders';
 import { PriceHistoryModal } from '@/components/PriceHistoryModal';
 import {
   AboutAuthorModal,
@@ -64,7 +67,7 @@ const AUTO_SYNC_MS = 10 * 60 * 1000;
 /** Offline data older than this is flagged before anyone quotes from it */
 const STALE_AFTER_DAYS = 3;
 
-type MainTab = 'lookup' | 'documents' | 'admin';
+type MainTab = 'lookup' | 'documents' | 'cylinder' | 'admin';
 
 export const App: React.FC = () => {
   const [booting, setBooting] = useState(true);
@@ -117,6 +120,15 @@ export const App: React.FC = () => {
     setSyncToast(toast);
     setTimeout(() => setSyncToast((prev) => (prev === toast ? null : prev)), 5000);
   }, []);
+
+  const cylinder = useCylinderOrders(profile?.id ?? null, showToast);
+  const cylinderRole = cylinder.role;
+  const cylinderWaiting = cylinderRole === 'buyer' ? cylinder.orders.filter((o) => o.status === 'new').length : 0;
+
+  // Losing access while the tab is open must not leave an empty page
+  useEffect(() => {
+    if (!cylinderRole) setActiveTab((tab) => (tab === 'cylinder' ? 'lookup' : tab));
+  }, [cylinderRole]);
 
   const applySnapshot = useCallback((snap: {
     profile: Profile;
@@ -379,17 +391,18 @@ export const App: React.FC = () => {
     };
   }, [syncAllOnline]);
 
-  // Ergonomic desktop shortcuts: Alt+1/2/3 to switch main tabs
+  // Ergonomic desktop shortcuts: Alt+1/2/3/4 to switch main tabs
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!e.altKey || !profile) return;
       if (e.key === '1') setActiveTab('lookup');
       else if (e.key === '2') setActiveTab('documents');
       else if (e.key === '3' && profile.role === 'admin') setActiveTab('admin');
+      else if (e.key === '4' && cylinderRole) setActiveTab('cylinder');
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [profile]);
+  }, [profile, cylinderRole]);
 
   // Show a warm goodbye wish briefly when closing the Windows desktop app
   const forceCloseWindow = useCallback(async () => {
@@ -561,13 +574,14 @@ export const App: React.FC = () => {
             <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-base tracking-tight shadow-sm">
               KT
             </div>
-            <div className="leading-tight">
+            {/* The fourth tab needs this space on narrow windows */}
+            <div className={`leading-tight ${cylinderRole ? 'hidden xl:block' : ''}`}>
               <div className="text-[15px] font-bold tracking-tight">KHO GIÁ NGUYÊN LIỆU</div>
               <div className="text-[11px] text-slate-300">Khải Thừa Việt Nam</div>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1.5">
+          <nav className="flex items-center gap-1.5 whitespace-nowrap">
             <button
               onClick={() => setActiveTab('lookup')}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-bold transition cursor-pointer ${
@@ -594,6 +608,28 @@ export const App: React.FC = () => {
                 {documents.length}
               </span>
             </button>
+
+            {cylinderRole && (
+              <button
+                onClick={() => setActiveTab('cylinder')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13.5px] font-bold transition cursor-pointer ${
+                  activeTab === 'cylinder'
+                    ? 'bg-orange-600 text-white shadow-sm'
+                    : 'text-orange-200 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Cylinder className="w-4 h-4" />
+                Đặt trục in
+                {cylinderWaiting > 0 && (
+                  <span
+                    title={`${cylinderWaiting} đơn chờ nhận`}
+                    className="ml-0.5 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px]"
+                  >
+                    {cylinderWaiting}
+                  </span>
+                )}
+              </button>
+            )}
 
             {profile.role === 'admin' && (
               <button
@@ -685,6 +721,19 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'documents' && <DocumentVaultView documents={documents} />}
+
+        {activeTab === 'cylinder' && cylinderRole && (
+          <CylinderView
+            role={cylinderRole}
+            userId={profile.id}
+            orders={cylinder.orders}
+            error={cylinder.error}
+            loaded={cylinder.loaded}
+            onChanged={cylinder.putOrder}
+            onRefresh={cylinder.refresh}
+            onToast={showToast}
+          />
+        )}
 
         {activeTab === 'admin' && profile.role === 'admin' && (
           <AdminView
