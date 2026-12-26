@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Pencil,
   Plus,
@@ -28,6 +29,7 @@ import {
   filmText,
   filterCylinderOrders,
   formatBagSize,
+  isImageDesign,
   isLateOrder,
   isOpenOrder,
   NO_CYLINDER_FILTERS,
@@ -129,7 +131,8 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   const [people, setPeople] = useState<CylinderPeople | null>(null);
   const [peopleModal, setPeopleModal] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
+  const [preview, setPreview] = useState<{ name: string; url: string; isImage: boolean } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
   const loadPeople = useCallback(async () => {
     try {
@@ -217,7 +220,8 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   const openFile = (order: CylinderOrder) =>
     run('view', 'Chưa mở được file thiết kế.', async () => {
       const blob = await downloadCylinderFile(order);
-      setPreview({ name: order.file_name, url: URL.createObjectURL(blob) });
+      setZoomed(false);
+      setPreview({ name: order.file_name, url: URL.createObjectURL(blob), isImage: isImageDesign(order) });
     });
 
   const saveFile = (order: CylinderOrder) =>
@@ -394,7 +398,11 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
         </div>
 
         <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center gap-3">
-          <FileText className="w-8 h-8 text-rose-600 shrink-0" />
+          {isImageDesign(o) ? (
+            <ImageIcon className="w-8 h-8 text-rose-600 shrink-0" />
+          ) : (
+            <FileText className="w-8 h-8 text-rose-600 shrink-0" />
+          )}
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-bold text-slate-900 truncate" title={o.file_name}>
               {o.file_name}
@@ -717,7 +725,15 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
-              <h3 className="text-base font-bold text-slate-900 truncate">{preview.name}</h3>
+              <h3 className="text-base font-bold text-slate-900 truncate mr-auto">{preview.name}</h3>
+              {preview.isImage && (
+                <button
+                  onClick={() => setZoomed(!zoomed)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  {zoomed ? 'Thu vừa màn hình' : 'Xem cỡ thật'}
+                </button>
+              )}
               <button
                 autoFocus
                 onClick={() => setPreview(null)}
@@ -727,7 +743,20 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <iframe src={preview.url} title={preview.name} className="flex-1 w-full border-0 bg-slate-100" />
+            {preview.isImage ? (
+              <div className={`flex-1 min-h-0 bg-slate-100 ${zoomed ? 'overflow-auto' : 'p-4'}`}>
+                <img
+                  src={preview.url}
+                  alt={preview.name}
+                  onClick={() => setZoomed(!zoomed)}
+                  className={
+                    zoomed ? 'max-w-none mx-auto cursor-zoom-out' : 'w-full h-full object-contain cursor-zoom-in'
+                  }
+                />
+              </div>
+            ) : (
+              <iframe src={preview.url} title={preview.name} className="flex-1 w-full border-0 bg-slate-100" />
+            )}
           </div>
         </div>
       )}

@@ -10,7 +10,7 @@ import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
 import { buildSearchText, formatPct } from '../src/lib/text';
 import {
-  cylinderAlerts, cylinderMessage, filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
+  cylinderAlerts, cylinderMessage, designFileType, filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
 } from '../src/lib/cylinder';
 import type { CylinderOrder, PriceItem } from '../src/types';
 
@@ -34,7 +34,7 @@ function cylinder(over: Partial<CylinderOrder>): CylinderOrder {
   };
 }
 
-const tests: Record<string, () => void> = {
+const tests: Record<string, () => void | Promise<void>> = {
   'price lists group rows under headings without losing or reordering any'() {
     const rows = [
       item({ item_key: '1', sub_group: 'Túi viền', section: 'May quai' }),
@@ -202,6 +202,15 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(parseColors(' , '), []);
   },
 
+  async 'cylinder design files are recognised by content, not by name'() {
+    const ext = async (...bytes: number[]) => (await designFileType(new Blob([new Uint8Array(bytes)])))?.ext;
+    assert.equal(await ext(0xff, 0xd8, 0xff, 0xe0), 'jpg');
+    assert.equal(await ext(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), 'png');
+    assert.equal((await designFileType(new Blob(['\n%PDF-1.7'])))?.mime, 'application/pdf');
+    assert.equal(await designFileType(new Blob(['GIF89a'])), null);
+    assert.equal(await designFileType(new Blob([])), null);
+  },
+
   'cylinder alerts reach the right person once'() {
     const o = cylinder({});
     assert.equal(cylinderAlerts(null, [o], 'buyer', 'dan').length, 1);
@@ -258,6 +267,6 @@ const tests: Record<string, () => void> = {
 };
 
 for (const [name, run] of Object.entries(tests)) {
-  run();
+  await run();
   console.log(`✓ ${name}`);
 }

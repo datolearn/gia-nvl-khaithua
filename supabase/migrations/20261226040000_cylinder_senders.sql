@@ -193,3 +193,8 @@ create policy "Owner deletes any cylinder file, senders their own" on storage.ob
       )
     )
   );
+
+-- Design files can also be images
+update storage.buckets
+set allowed_mime_types = array['application/pdf', 'image/jpeg', 'image/png']
+where id = 'cylinder-files';

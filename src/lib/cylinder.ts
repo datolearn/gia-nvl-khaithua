@@ -14,6 +14,28 @@ export const CYLINDER_STEPS: CylinderStatus[] = ['new', 'received', 'ordered', '
 
 export const MAX_CYLINDER_FILE_BYTES = 25 * 1024 * 1024;
 
+/** Must match the types the `cylinder-files` bucket accepts. */
+const DESIGN_FILE_TYPES = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+} as const;
+
+/** What the file really is, from its first bytes: the name and the type Windows reports can be wrong. */
+export async function designFileType(file: Blob): Promise<{ ext: string; mime: string } | null> {
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  const startsWith = (...bytes: number[]) => bytes.every((b, i) => head[i] === b);
+  let ext: keyof typeof DESIGN_FILE_TYPES;
+  if (startsWith(0xff, 0xd8, 0xff)) ext = 'jpg';
+  else if (startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) ext = 'png';
+  // A PDF may have a few bytes before its header
+  else if (new TextDecoder('latin1').decode(head).includes('%PDF-')) ext = 'pdf';
+  else return null;
+  return { ext, mime: DESIGN_FILE_TYPES[ext] };
+}
+
+export const isImageDesign = (o: Pick<CylinderOrder, 'file_path'>) => /\.(jpg|png)$/.test(o.file_path);
+
 /** A length in cm: "44", "44,5" or "44.5". Undefined when it is not a usable number. */
 export function parseCm(raw: string): number | undefined {
   const s = raw.trim().replace(/\s*cm$/i, '').replace(',', '.');
