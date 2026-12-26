@@ -4,13 +4,14 @@ import type { CylinderOrder, CylinderOrderFields, CylinderRole, CylinderStatus, 
 const BUCKET = 'cylinder-files';
 
 export async function fetchCylinderRole(userId: string): Promise<CylinderRole | null> {
-  const { data, error } = await supabase
-    .from('cylinder_access')
-    .select('role')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data?.role ?? null) as CylinderRole | null;
+  const [access, sender] = await Promise.all([
+    supabase.from('cylinder_access').select('role').eq('user_id', userId).maybeSingle(),
+    supabase.from('cylinder_senders').select('user_id').eq('user_id', userId).maybeSingle(),
+  ]);
+  if (access.error) throw access.error;
+  if (sender.error) throw sender.error;
+  if (access.data) return access.data.role as CylinderRole;
+  return sender.data ? 'sender' : null;
 }
 
 export async function fetchCylinderOrders(): Promise<CylinderOrder[]> {
@@ -22,15 +23,27 @@ export async function fetchCylinderOrders(): Promise<CylinderOrder[]> {
   return (data ?? []) as CylinderOrder[];
 }
 
-/** Owner only: every account, and who is buying the cylinders now. */
-export async function fetchCylinderPeople(): Promise<{ profiles: Profile[]; buyerId: string | null }> {
-  const [people, buyer] = await Promise.all([
+export interface CylinderPeople {
+  profiles: Profile[];
+  buyerId: string | null;
+  senderIds: string[];
+}
+
+/** Owner only: every account, who buys the cylinders now and who may send orders. */
+export async function fetchCylinderPeople(): Promise<CylinderPeople> {
+  const [people, buyer, senders] = await Promise.all([
     supabase.from('profiles').select('*').order('full_name'),
     supabase.from('cylinder_access').select('user_id').eq('role', 'buyer').maybeSingle(),
+    supabase.from('cylinder_senders').select('user_id'),
   ]);
   if (people.error) throw people.error;
   if (buyer.error) throw buyer.error;
-  return { profiles: (people.data ?? []) as Profile[], buyerId: buyer.data?.user_id ?? null };
+  if (senders.error) throw senders.error;
+  return {
+    profiles: (people.data ?? []) as Profile[],
+    buyerId: buyer.data?.user_id ?? null,
+    senderIds: (senders.data ?? []).map((s) => s.user_id as string),
+  };
 }
 
 export async function setCylinderBuyer(userId: string | null): Promise<void> {
@@ -42,6 +55,17 @@ export async function setCylinderBuyer(userId: string | null): Promise<void> {
   if (error) throw error;
 }
 
+export async function changeCylinderSenders(add: string[], remove: string[]): Promise<void> {
+  if (remove.length > 0) {
+    const { error } = await supabase.from('cylinder_senders').delete().in('user_id', remove);
+    if (error) throw error;
+  }
+  if (add.length > 0) {
+    const { error } = await supabase.from('cylinder_senders').insert(add.map((user_id) => ({ user_id })));
+    if (error) throw error;
+  }
+}
+
 async function uploadDesign(orderId: string, file: File) {
   const path = `${orderId}/${Date.now()}.pdf`;
   const { error } = await supabase.storage
@@ -51,7 +75,7 @@ async function uploadDesign(orderId: string, file: File) {
   return { file_path: path, file_name: file.name, file_size: file.size };
 }
 
-/** Best effort: a leftover file is only visible to the same two people. */
+/** Best effort: a leftover file is only visible to the people who could see the order. */
 async function removeDesign(path: string) {
   const { error } = await supabase.storage.from(BUCKET).remove([path]);
   if (error) console.error('Cylinder file cleanup failed:', error);

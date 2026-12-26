@@ -18,7 +18,7 @@ async function flashTaskbar() {
 }
 
 /**
- * Print cylinder orders for the two people allowed to see them; `role` stays null for the rest.
+ * Print cylinder orders this person may see; `role` stays null for people with no access.
  * Kept in memory only, never in the offline cache.
  */
 export function useCylinderOrders(userId: string | null, onAlert: (msg: string) => void) {
@@ -42,7 +42,7 @@ export function useCylinderOrders(userId: string | null, onAlert: (msg: string) 
       const nextRole = await fetchCylinderRole(uid);
       const next = nextRole ? await fetchCylinderOrders() : [];
       if (seqRef.current !== seq) return;
-      const alerts = nextRole ? cylinderAlerts(seenRef.current, next, nextRole) : [];
+      const alerts = nextRole ? cylinderAlerts(seenRef.current, next, nextRole, uid) : [];
       seenRef.current = nextRole ? next : null;
       setRole(nextRole);
       setOrders(next);

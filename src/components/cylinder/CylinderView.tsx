@@ -15,27 +15,36 @@ import {
   Search,
   Trash2,
   Undo2,
+  User,
   UserCog,
   X,
 } from 'lucide-react';
-import type { CylinderOrder, CylinderRole, CylinderStatus, Profile } from '@/types';
+import type { CylinderOrder, CylinderRole, CylinderStatus } from '@/types';
 import {
   CYLINDER_STATUS,
   CYLINDER_STEPS,
   cylinderError,
   cylinderMessage,
   filmText,
+  filterCylinderOrders,
   formatBagSize,
+  isLateOrder,
+  isOpenOrder,
+  NO_CYLINDER_FILTERS,
+  senderLabel,
+  type CylinderFilters,
+  type CylinderSort,
 } from '@/lib/cylinder';
 import {
   deleteCylinderOrder,
   downloadCylinderFile,
   fetchCylinderPeople,
   setCylinderStatus,
+  type CylinderPeople,
 } from '@/lib/cylinderService';
-import { formatDateVN, formatFileSize, formatMoney, removeVietnameseTones, todayIso } from '@/lib/text';
-import { CylinderBuyerModal } from './CylinderBuyerModal';
+import { formatDateVN, formatFileSize, formatMoney } from '@/lib/text';
 import { CylinderForm } from './CylinderForm';
+import { CylinderPeopleModal } from './CylinderPeopleModal';
 
 interface CylinderViewProps {
   role: CylinderRole;
@@ -48,9 +57,9 @@ interface CylinderViewProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
-type Filter = 'open' | CylinderStatus | 'all';
+type StatusFilter = 'open' | CylinderStatus | 'all';
 
-const FILTERS: Array<{ id: Filter; label: string }> = [
+const STATUS_FILTERS: Array<{ id: StatusFilter; label: string }> = [
   { id: 'open', label: 'Đang làm' },
   { id: 'new', label: 'Mới gửi' },
   { id: 'received', label: 'Đã nhận' },
@@ -66,9 +75,24 @@ const NEXT_LABEL: Partial<Record<CylinderStatus, string>> = {
   arrived: 'Đánh dấu trục đã về',
 };
 
-const isOpen = (o: CylinderOrder) => o.status === 'new' || o.status === 'received' || o.status === 'ordered';
+const PERIODS = [
+  { days: 0, label: 'Gửi lúc nào cũng được' },
+  { days: 7, label: 'Gửi trong 7 ngày' },
+  { days: 30, label: 'Gửi trong 30 ngày' },
+  { days: 90, label: 'Gửi trong 90 ngày' },
+];
 
-const matches = (o: CylinderOrder, f: Filter) => f === 'all' || (f === 'open' ? isOpen(o) : o.status === f);
+const SORTS: Array<{ id: CylinderSort; label: string }> = [
+  { id: 'newest', label: 'Mới gửi trước' },
+  { id: 'needed', label: 'Cần sớm trước' },
+  { id: 'oldest', label: 'Cũ nhất trước' },
+];
+
+const SELECT =
+  'px-3 py-1.5 text-[13px] font-semibold text-slate-800 border border-slate-300 rounded-lg bg-white cursor-pointer focus:outline-none focus:border-orange-500';
+
+const matches = (o: CylinderOrder, f: StatusFilter) =>
+  f === 'all' || (f === 'open' ? isOpenOrder(o) : o.status === f);
 
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString('vi-VN', {
@@ -96,12 +120,14 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   onToast,
 }) => {
   const isOwner = role === 'owner';
-  const [filter, setFilter] = useState<Filter>('open');
-  const [query, setQuery] = useState('');
+  const canSend = role !== 'buyer';
+  const seesEveryone = role !== 'sender';
+  const [filter, setFilter] = useState<StatusFilter>('open');
+  const [filters, setFilters] = useState<CylinderFilters>(NO_CYLINDER_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<{ order: CylinderOrder | null } | null>(null);
-  const [people, setPeople] = useState<{ profiles: Profile[]; buyerId: string | null } | null>(null);
-  const [buyerModal, setBuyerModal] = useState(false);
+  const [people, setPeople] = useState<CylinderPeople | null>(null);
+  const [peopleModal, setPeopleModal] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; url: string } | null>(null);
 
@@ -129,16 +155,22 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
     };
   }, [preview]);
 
-  const visible = useMemo(() => {
-    const tokens = removeVietnameseTones(query).split(/\s+/).filter(Boolean);
-    return orders.filter((o) => {
-      if (!matches(o, filter)) return false;
-      const hay = removeVietnameseTones(
-        [o.name, formatBagSize(o), o.structure, o.film, o.colors.join(' '), o.invoice_company, o.note].join(' ')
-      );
-      return tokens.every((t) => hay.includes(t));
-    });
-  }, [orders, filter, query]);
+  const setFilterField = (change: Partial<CylinderFilters>) => setFilters((prev) => ({ ...prev, ...change }));
+  const filtered = useMemo(() => filterCylinderOrders(orders, filters), [orders, filters]);
+  const visible = useMemo(() => filtered.filter((o) => matches(o, filter)), [filtered, filter]);
+  const isFiltered = Boolean(filters.query || filters.senderId || filters.days || filters.lateOnly);
+  const lateCount = orders.filter((o) => isLateOrder(o)).length;
+
+  const senders = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    // Newest first, so a renamed sender appears under the latest name
+    for (const o of orders) {
+      const entry = map.get(o.created_by);
+      if (entry) entry.count++;
+      else map.set(o.created_by, { label: senderLabel(o), count: 1 });
+    }
+    return Array.from(map, ([id, v]) => ({ id, ...v })).sort((a, b) => a.label.localeCompare(b.label, 'vi'));
+  }, [orders]);
 
   const selected = visible.find((o) => o.id === selectedId) ?? visible[0] ?? null;
   const buyer = people?.profiles.find((p) => p.id === people.buyerId) ?? null;
@@ -164,7 +196,7 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
       }
       onChanged(saved);
       setSelectedId(saved.id);
-      if (!matches(saved, filter)) setFilter(isOpen(saved) ? 'open' : saved.status);
+      if (!matches(saved, filter)) setFilter(isOpenOrder(saved) ? 'open' : saved.status);
       onToast(`${saved.name}: ${CYLINDER_STATUS[status].label}`);
     });
 
@@ -212,7 +244,7 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
     onToast(form?.order ? `Đã lưu đơn ${order.name}.` : `Đã gửi đơn trục in ${order.name}.`);
     onChanged(order);
     setForm(null);
-    setQuery('');
+    setFilters(NO_CYLINDER_FILTERS);
     setFilter('open');
     setSelectedId(order.id);
   };
@@ -221,8 +253,12 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
     const stepIdx = CYLINDER_STEPS.indexOf(o.status);
     const next = stepIdx >= 0 ? CYLINDER_STEPS[stepIdx + 1] : undefined;
     const prev = stepIdx > 1 ? CYLINDER_STEPS[stepIdx - 1] : undefined;
-    const late = isOpen(o) && o.needed_by !== null && o.needed_by < todayIso();
+    const late = isLateOrder(o);
+    const canEdit = canSend && (o.status === 'new' || o.status === 'received');
+    // Once the cylinders are ordered, only the owner can still call it off
+    const canCancel = isOwner || canEdit;
     const specs: Array<[string, React.ReactNode]> = [
+      ['Người gửi', o.created_by === userId ? `${senderLabel(o)} - bạn` : senderLabel(o)],
       ['Kích thước túi', <span className="text-[18px] font-bold">{formatBagSize(o)} cm</span>],
       ['Cấu trúc', o.structure || '—'],
       ['Gấp miệng', o.mouth_fold_cm ? `${formatMoney(o.mouth_fold_cm)} cm` : 'Không có'],
@@ -261,7 +297,8 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
           <div className="min-w-0">
             <h3 className="text-xl font-bold text-slate-900 break-words">{o.name}</h3>
             <div className="text-[13px] text-slate-600 mt-0.5">
-              Đơn số {o.order_no} · Gửi lúc {dateTime(o.created_at)}
+              Đơn số {o.order_no} · <strong className="text-slate-900">{senderLabel(o)}</strong> gửi lúc{' '}
+              {dateTime(o.created_at)}
               {o.revised_at && (
                 <strong className="text-rose-700"> · Đã sửa lúc {dateTime(o.revised_at)}</strong>
               )}
@@ -282,7 +319,7 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
               <span className="text-[14px] text-slate-700">
                 <StatusBadge status="cancelled" /> lúc {dateTime(o.status_at)}
               </span>
-              {isOwner && (
+              {canSend && (
                 <span className="flex gap-2">
                   <button
                     onClick={() => changeStatus(o, 'new')}
@@ -324,7 +361,7 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                   );
                 })}
               </ol>
-              {(next || prev) && (
+              {seesEveryone && (next || prev) && (
                 <div className="flex flex-wrap items-center gap-2 mt-3">
                   {next && (
                     <button
@@ -391,9 +428,9 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
           ))}
         </dl>
 
-        {isOwner && o.status !== 'cancelled' && (
+        {canSend && o.status !== 'cancelled' && (
           <div className="px-6 py-3 border-t border-slate-200 flex flex-wrap items-center gap-2">
-            {(o.status === 'new' || o.status === 'received') && (
+            {canEdit && (
               <button
                 onClick={() => setForm({ order: o })}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[13px] font-semibold cursor-pointer"
@@ -401,15 +438,21 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                 <Pencil className="w-3.5 h-3.5" /> Sửa đơn
               </button>
             )}
-            <button
-              onClick={() => cancelOrder(o)}
-              disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[13px] font-semibold cursor-pointer"
-            >
-              <Ban className="w-3.5 h-3.5" /> Hủy đơn
-            </button>
-            {(o.status === 'ordered' || o.status === 'arrived') && (
-              <span className="text-[13px] text-slate-600">Trục đã đặt nên đơn không sửa được nữa.</span>
+            {canCancel && (
+              <button
+                onClick={() => cancelOrder(o)}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[13px] font-semibold cursor-pointer"
+              >
+                <Ban className="w-3.5 h-3.5" /> Hủy đơn
+              </button>
+            )}
+            {!canEdit && (
+              <span className="text-[13px] text-slate-600">
+                {isOwner
+                  ? 'Trục đã đặt nên đơn không sửa được nữa.'
+                  : 'Trục đã đặt nên đơn không sửa hay hủy được nữa. Cần đổi thì liên hệ người phụ trách.'}
+              </span>
             )}
           </div>
         )}
@@ -428,26 +471,30 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             </h2>
             <p className="text-[13px] text-slate-600 mt-0.5">
               {isOwner
-                ? 'Chỉ bạn và người phụ trách mua trục xem được phần này.'
-                : 'Chỉ bạn và người gửi đơn xem được phần này.'}
+                ? 'Bạn và người phụ trách xem mọi đơn, người gửi chỉ xem đơn của mình.'
+                : role === 'buyer'
+                  ? 'Bạn xem được đơn của mọi người gửi.'
+                  : 'Đơn của bạn chỉ có bạn, người quản lý và người phụ trách mua trục xem được.'}
             </p>
           </div>
-          {isOwner && (
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            {isOwner && (
               <button
-                onClick={() => setBuyerModal(true)}
+                onClick={() => setPeopleModal(true)}
                 disabled={!people}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[14px] font-semibold cursor-pointer"
               >
                 <UserCog className="w-4 h-4 text-orange-600" />
                 {buyer ? (
                   <span>
-                    Phụ trách: <strong>{buyer.full_name || buyer.username}</strong>
+                    Phụ trách: <strong>{buyer.full_name || buyer.username}</strong> · {people?.senderIds.length} người gửi
                   </span>
                 ) : (
-                  'Người phụ trách'
+                  'Quản lý người dùng'
                 )}
               </button>
+            )}
+            {canSend && (
               <button
                 onClick={() => setForm({ order: null })}
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-[14px] font-bold cursor-pointer"
@@ -455,13 +502,13 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                 <Plus className="w-4 h-4" />
                 Đặt trục mới
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {FILTERS.map((f) => {
-            const count = orders.filter((o) => matches(o, f.id)).length;
+          {STATUS_FILTERS.map((f) => {
+            const count = filtered.filter((o) => matches(o, f.id)).length;
             return (
               <button
                 key={f.id}
@@ -479,14 +526,78 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={filters.query}
+              onChange={(e) => setFilterField({ query: e.target.value })}
               aria-label="Tìm đơn trục in"
-              placeholder="Tìm tên mẫu, mã màu..."
+              placeholder={seesEveryone ? 'Tìm mẫu, màu, người gửi...' : 'Tìm tên mẫu, mã màu...'}
               className="w-full pl-9 pr-3 py-1.5 text-[14px] bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-orange-500"
             />
           </div>
         </div>
+      </div>
+
+      {/* Management filters */}
+      <div className="bg-white border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center gap-2 shrink-0">
+        {seesEveryone && (
+          <select
+            aria-label="Lọc theo người gửi"
+            value={filters.senderId}
+            onChange={(e) => setFilterField({ senderId: e.target.value })}
+            className={`${SELECT} max-w-[240px]`}
+          >
+            <option value="">Mọi người gửi ({orders.length})</option>
+            {senders.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label} ({x.count})
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          aria-label="Lọc theo thời gian gửi"
+          value={filters.days}
+          onChange={(e) => setFilterField({ days: Number(e.target.value) })}
+          className={SELECT}
+        >
+          {PERIODS.map((x) => (
+            <option key={x.days} value={x.days}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => setFilterField({ lateOnly: !filters.lateOnly })}
+          aria-pressed={filters.lateOnly}
+          className={`px-3 py-1.5 rounded-lg border text-[13px] font-semibold cursor-pointer ${
+            filters.lateOnly
+              ? 'bg-red-600 border-red-600 text-white'
+              : lateCount > 0
+                ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Quá ngày cần ({lateCount})
+        </button>
+        {isFiltered && (
+          <button
+            onClick={() => setFilters({ ...NO_CYLINDER_FILTERS, sort: filters.sort })}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" /> Xóa lọc
+          </button>
+        )}
+        <select
+          aria-label="Sắp xếp"
+          value={filters.sort}
+          onChange={(e) => setFilterField({ sort: e.target.value as CylinderSort })}
+          className={`${SELECT} ml-auto`}
+        >
+          {SORTS.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {error && (
@@ -501,8 +612,8 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
           <span>
             {buyer
               ? 'Tài khoản của người phụ trách đang bị khóa nên họ không xem được đơn.'
-              : 'Chưa có người phụ trách mua trục, nên hiện chỉ mình bạn xem được đơn.'}{' '}
-            <button onClick={() => setBuyerModal(true)} className="font-bold underline cursor-pointer">
+              : 'Chưa có người phụ trách mua trục, nên chưa ai nhận đơn.'}{' '}
+            <button onClick={() => setPeopleModal(true)} className="font-bold underline cursor-pointer">
               Chọn người phụ trách
             </button>
           </span>
@@ -519,8 +630,8 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
               </div>
               <p className="text-[13px]">
                 {orders.length > 0
-                  ? 'Thử chọn trạng thái khác hoặc xóa ô tìm.'
-                  : isOwner
+                  ? 'Thử chọn trạng thái khác hoặc bấm "Xóa lọc".'
+                  : canSend
                     ? 'Bấm "Đặt trục mới" để gửi thông tin và file thiết kế.'
                     : 'Khi có đơn mới, app sẽ báo cho bạn.'}
               </p>
@@ -548,9 +659,20 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                   <span className="block text-[13px] text-slate-700 mt-1">
                     {formatBagSize(o)} cm · {o.colors.length} màu
                   </span>
+                  {seesEveryone && (
+                    <span className="flex items-center gap-1 text-[13px] text-slate-700 mt-0.5">
+                      <User className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                      <span className="truncate">{senderLabel(o)}</span>
+                    </span>
+                  )}
                   <span className="block text-[12px] text-slate-500 mt-0.5">
                     Gửi {formatDateVN(o.created_at)}
-                    {o.needed_by && ` · Cần ${formatDateVN(o.needed_by)}`}
+                    {o.needed_by && (
+                      <span className={isLateOrder(o) ? 'text-red-700 font-bold' : ''}>
+                        {' '}
+                        · Cần {formatDateVN(o.needed_by)}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -564,15 +686,19 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
         <CylinderForm order={form.order} orders={orders} onSaved={handleSaved} onClose={() => setForm(null)} />
       )}
 
-      {buyerModal && people && (
-        <CylinderBuyerModal
-          profiles={people.profiles}
-          buyerId={people.buyerId}
+      {peopleModal && people && (
+        <CylinderPeopleModal
+          people={people}
           ownerId={userId}
-          onClose={() => setBuyerModal(false)}
+          orders={orders}
+          onClose={() => {
+            setPeopleModal(false);
+            // A save that failed halfway may still have changed something
+            loadPeople();
+          }}
           onSaved={() => {
-            setBuyerModal(false);
-            onToast('Đã lưu người phụ trách mua trục.');
+            setPeopleModal(false);
+            onToast('Đã lưu người dùng Đặt trục in.');
             loadPeople();
           }}
         />
