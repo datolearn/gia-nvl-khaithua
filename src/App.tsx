@@ -17,6 +17,7 @@ import {
   Coffee,
   Cylinder,
   ClipboardList,
+  Ship,
 } from 'lucide-react';
 import packageJson from '../package.json';
 import type {
@@ -53,6 +54,7 @@ import { AdminView } from '@/components/AdminView';
 import { CylinderView } from '@/components/cylinder/CylinderView';
 import { useCylinderOrders } from '@/lib/useCylinderOrders';
 import { SaleOrdersView } from '@/components/orders/SaleOrdersView';
+import { ApalBookingView } from '@/components/ApalBookingView';
 import { useSaleOrders } from '@/lib/useSaleOrders';
 import { computeOrderSchedule } from '@/lib/saleOrders';
 import { PriceHistoryModal } from '@/components/PriceHistoryModal';
@@ -71,7 +73,7 @@ const AUTO_SYNC_MS = 10 * 60 * 1000;
 /** Offline data older than this is flagged before anyone quotes from it */
 const STALE_AFTER_DAYS = 3;
 
-type MainTab = 'lookup' | 'documents' | 'orders' | 'cylinder' | 'admin';
+type MainTab = 'lookup' | 'documents' | 'orders' | 'apal' | 'cylinder' | 'admin';
 
 export const App: React.FC = () => {
   const [booting, setBooting] = useState(true);
@@ -398,15 +400,16 @@ export const App: React.FC = () => {
     };
   }, [syncAllOnline]);
 
-  // Ergonomic desktop shortcuts: Alt+1/2/3/4 to switch main tabs
+  // Ergonomic desktop shortcuts: Alt+1..6 to switch main tabs
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!e.altKey || !profile) return;
       if (e.key === '1') setActiveTab('lookup');
       else if (e.key === '2') setActiveTab('documents');
       else if (e.key === '3') setActiveTab('orders');
-      else if (e.key === '4' && cylinderRole) setActiveTab('cylinder');
-      else if (e.key === '5' && profile.role === 'admin') setActiveTab('admin');
+      else if (e.key === '4') setActiveTab('apal');
+      else if (e.key === '5' && cylinderRole) setActiveTab('cylinder');
+      else if (e.key === '6' && profile.role === 'admin') setActiveTab('admin');
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
@@ -627,7 +630,7 @@ export const App: React.FC = () => {
               title="Sổ theo dõi đơn hàng cá nhân — Chỉ mình bạn thấy"
             >
               <ClipboardList className="w-4 h-4" />
-              Theo dõi Đơn hàng
+              Đơn hàng
               {saleDelayCount > 0 && (
                 <span
                   title={`${saleDelayCount} đơn trễ ETD (DELAY)`}
@@ -636,6 +639,19 @@ export const App: React.FC = () => {
                   {saleDelayCount}
                 </span>
               )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('apal')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+                activeTab === 'apal'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'text-teal-200 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Cổng Booking APAL (Google Form)"
+            >
+              <Ship className="w-4 h-4" />
+              Booking APAL
             </button>
 
             {cylinderRole && (
@@ -766,6 +782,10 @@ export const App: React.FC = () => {
             onPutPayment={saleOrders.putPayment}
             onToast={showToast}
           />
+        )}
+
+        {activeTab === 'apal' && (
+          <ApalBookingView isOffline={isOffline} onToast={showToast} />
         )}
 
         {activeTab === 'cylinder' && cylinderRole && (
