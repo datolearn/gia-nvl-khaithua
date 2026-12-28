@@ -18,6 +18,7 @@ import {
   Columns,
   X,
   Factory,
+  Sparkles,
 } from 'lucide-react';
 import type {
   SaleCurrency,
@@ -25,10 +26,12 @@ import type {
   SaleOrderInput,
   SalePayment,
   SalePaymentInput,
+  SalePaymentStatus,
   SaleShipment,
   SaleShipmentInput,
 } from '@/types';
 import {
+  CTN_TYPE_OPTIONS,
   PAYMENT_STATUS_META,
   PRODUCTION_STATUS_OPTIONS,
   SHIPMENT_STATUS_OPTIONS,
@@ -36,7 +39,6 @@ import {
   computePaymentSummary,
   exportSaleOrdersWorkbook,
   formatSaleMoney,
-  formatShortDateVN,
   productionStatusBadgeClass,
   todayIsoLocal,
   type OrderScheduleState,
@@ -52,6 +54,7 @@ import {
   saveSaleShipment,
 } from '@/lib/saleOrderService';
 import { removeVietnameseTones } from '@/lib/text';
+import { InlineDateCell, InlineNumberCell, InlineTextCell } from './InlineCells';
 import {
   SaleImportExcelModal,
   SaleOrderFormModal,
@@ -97,9 +100,47 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
   const [ctnFilter, setCtnFilter] = useState<string>('ALL');
   const [payFilter, setPayFilter] = useState<'ALL' | 'unpaid' | 'deposit_paid' | 'paid' | 'overdue'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [fullColumns, setFullColumns] = useState(false);
+  // Default ON so Sales can click & edit every Excel milestone column directly!
+  const [fullColumns, setFullColumns] = useState(true);
 
-  // Modals
+  // Quick-add inline row drafts
+  const [quickOrder, setQuickOrder] = useState({
+    customer_name: '',
+    po_number: '',
+    product: '',
+    qty: '',
+    crd_date: '',
+    factory_etd: '',
+    production_status: '',
+  });
+  const [quickOrderSaving, setQuickOrderSaving] = useState(false);
+
+  const [quickShip, setQuickShip] = useState({
+    customer_name: '',
+    po_so: '',
+    booking_no: '',
+    forwarder: '',
+    pod: '',
+    ctn_type: 'FCL',
+    etd: '',
+    cy_cutoff: '',
+    status: '',
+  });
+  const [quickShipSaving, setQuickShipSaving] = useState(false);
+
+  const [quickPay, setQuickPay] = useState({
+    customer_name: '',
+    po_invoice: '',
+    currency: 'USD' as SaleCurrency,
+    total_amount: '',
+    deposit_amount: '',
+    payment_term: '30% TT / 70% BL',
+    due_date: '',
+    status: 'unpaid' as SalePaymentStatus,
+  });
+  const [quickPaySaving, setQuickPaySaving] = useState(false);
+
+  // Modals (for full-detail view / duplicate / Excel import)
   const [orderModal, setOrderModal] = useState<{
     open: boolean;
     editing?: SaleOrder | null;
@@ -143,12 +184,9 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     let activeQty = 0;
     let delayCount = 0;
     let dueSoonCount = 0;
-    let shippedCount = 0;
 
     for (const { order, sched } of ordersWithSched) {
-      if (sched.state === 'shipped') {
-        shippedCount++;
-      } else {
+      if (sched.state !== 'shipped') {
         activeCount++;
         activeQty += order.qty ?? 0;
         if (sched.state === 'delay') delayCount++;
@@ -173,7 +211,6 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
       activeQty,
       delayCount,
       dueSoonCount,
-      shippedCount,
       activeShipments,
       unpaidByCurrency,
       overduePayments,
@@ -185,7 +222,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     [searchQuery]
   );
 
-  // Filtered Production Orders
+  // Filtered lists
   const filteredOrders = useMemo(() => {
     return ordersWithSched.filter(({ order, sched }) => {
       if (selectedCustomer !== 'ALL' && order.customer_name !== selectedCustomer) return false;
@@ -201,7 +238,6 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     });
   }, [ordersWithSched, selectedCustomer, scheduleFilter, tokens]);
 
-  // Filtered Shipments
   const filteredShipments = useMemo(() => {
     return shipments.filter((s) => {
       if (selectedCustomer !== 'ALL' && s.customer_name !== selectedCustomer) return false;
@@ -216,7 +252,6 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     });
   }, [shipments, selectedCustomer, ctnFilter, tokens]);
 
-  // Filtered Payments
   const filteredPayments = useMemo(() => {
     return payments.filter((p) => {
       if (selectedCustomer !== 'ALL' && p.customer_name !== selectedCustomer) return false;
@@ -233,7 +268,207 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     });
   }, [payments, selectedCustomer, payFilter, tokens, today]);
 
-  // Handlers
+  // Inline patch helpers (fast, quiet auto-save directly on the table!)
+  const patchOrderField = async <K extends keyof SaleOrderInput>(
+    order: SaleOrder,
+    field: K,
+    value: SaleOrderInput[K]
+  ) => {
+    if ((field === 'customer_name' || field === 'po_number') && !String(value ?? '').trim()) {
+      onToast('Khách hàng và Số PO không được để trống', 'error');
+      throw new Error('required');
+    }
+    try {
+      const saved = await saveSaleOrder({ ...order, [field]: value }, order.id);
+      onPutOrder(saved);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không lưu được thay đổi', 'error');
+      throw err;
+    }
+  };
+
+  const patchShipmentField = async <K extends keyof SaleShipmentInput>(
+    s: SaleShipment,
+    field: K,
+    value: SaleShipmentInput[K]
+  ) => {
+    if (field === 'customer_name' && !String(value ?? '').trim()) {
+      onToast('Tên khách hàng không được để trống', 'error');
+      throw new Error('required');
+    }
+    try {
+      const saved = await saveSaleShipment({ ...s, [field]: value }, s.id);
+      onPutShipment(saved);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không lưu được thay đổi', 'error');
+      throw err;
+    }
+  };
+
+  const patchPaymentField = async <K extends keyof SalePaymentInput>(
+    p: SalePayment,
+    field: K,
+    value: SalePaymentInput[K]
+  ) => {
+    if (field === 'customer_name' && !String(value ?? '').trim()) {
+      onToast('Tên khách hàng không được để trống', 'error');
+      throw new Error('required');
+    }
+    try {
+      const nextPayload: SalePaymentInput = { ...p, [field]: value };
+      if (field === 'status' && value === 'paid' && !nextPayload.paid_date) {
+        nextPayload.paid_date = today;
+      }
+      const saved = await saveSalePayment(nextPayload, p.id);
+      onPutPayment(saved);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không lưu được thay đổi', 'error');
+      throw err;
+    }
+  };
+
+  // Inline Quick-Add Submit Handlers
+  const handleQuickAddOrder = async () => {
+    const cust = (quickOrder.customer_name || (selectedCustomer !== 'ALL' ? selectedCustomer : '')).trim();
+    const po = quickOrder.po_number.trim();
+    if (!cust || !po) {
+      onToast('Nhập ít nhất Khách hàng và Số PO để thêm nhanh', 'error');
+      return;
+    }
+    const qtyClean = quickOrder.qty.replace(/[,\s.]/g, '');
+    const qty = qtyClean === '' ? null : Number(qtyClean);
+    if (qty !== null && (!Number.isFinite(qty) || qty < 0)) {
+      onToast('Số lượng (Qty) phải là số hợp lệ', 'error');
+      return;
+    }
+    setQuickOrderSaving(true);
+    try {
+      const saved = await saveSaleOrder({
+        customer_name: cust,
+        po_number: po,
+        product: quickOrder.product.trim(),
+        qty: qty !== null ? Math.round(qty) : null,
+        weaving_start: '',
+        printing_start: '',
+        heat_seal_start: '',
+        sewing_start: '',
+        subcontract_return: '',
+        label_order: '',
+        other_item_order: '',
+        carton_order: '',
+        packing_status: '',
+        ship_booking: '',
+        crd_date: quickOrder.crd_date || null,
+        request_fty_etd: null,
+        inspection_date: '',
+        factory_etd: quickOrder.factory_etd || null,
+        production_status: quickOrder.production_status.trim(),
+        note: '',
+        sort_order: orders.length + 1,
+      });
+      onPutOrder(saved);
+      setQuickOrder((prev) => ({
+        ...prev,
+        customer_name: selectedCustomer !== 'ALL' ? selectedCustomer : prev.customer_name,
+        po_number: '',
+        product: '',
+        qty: '',
+        crd_date: '',
+        factory_etd: '',
+        production_status: '',
+      }));
+      onToast(`Đã thêm nhanh PO ${saved.po_number}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không thêm được PO mới', 'error');
+    } finally {
+      setQuickOrderSaving(false);
+    }
+  };
+
+  const handleQuickAddShipment = async () => {
+    const cust = (quickShip.customer_name || (selectedCustomer !== 'ALL' ? selectedCustomer : '')).trim();
+    if (!cust) {
+      onToast('Nhập tên Khách hàng để thêm nhanh lịch tàu', 'error');
+      return;
+    }
+    setQuickShipSaving(true);
+    try {
+      const saved = await saveSaleShipment({
+        customer_name: cust,
+        po_so: quickShip.po_so.trim(),
+        booking_no: quickShip.booking_no.trim(),
+        forwarder: quickShip.forwarder.trim(),
+        pod: quickShip.pod.trim(),
+        ctn_type: quickShip.ctn_type || 'FCL',
+        etd: quickShip.etd || null,
+        eta: null,
+        cy_cutoff: quickShip.cy_cutoff.trim(),
+        si_cutoff: '',
+        vgm_cutoff: '',
+        crd_date: '',
+        loading_date: '',
+        status: quickShip.status.trim(),
+        note: '',
+        sort_order: shipments.length + 1,
+      });
+      onPutShipment(saved);
+      setQuickShip((prev) => ({
+        ...prev,
+        po_so: '',
+        booking_no: '',
+        pod: '',
+        etd: '',
+        cy_cutoff: '',
+        status: '',
+      }));
+      onToast(`Đã thêm lịch tàu cho ${saved.customer_name}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không thêm được lịch tàu', 'error');
+    } finally {
+      setQuickShipSaving(false);
+    }
+  };
+
+  const handleQuickAddPayment = async () => {
+    const cust = (quickPay.customer_name || (selectedCustomer !== 'ALL' ? selectedCustomer : '')).trim();
+    if (!cust) {
+      onToast('Nhập tên Khách hàng để thêm nhanh khoản thanh toán', 'error');
+      return;
+    }
+    setQuickPaySaving(true);
+    try {
+      const saved = await saveSalePayment({
+        customer_name: cust,
+        po_invoice: quickPay.po_invoice.trim(),
+        currency: quickPay.currency,
+        total_amount: Math.max(0, Number(quickPay.total_amount) || 0),
+        deposit_amount: Math.max(0, Number(quickPay.deposit_amount) || 0),
+        deposit_date: null,
+        payment_term: quickPay.payment_term.trim(),
+        due_date: quickPay.due_date || null,
+        paid_date: quickPay.status === 'paid' ? today : null,
+        status: quickPay.status,
+        note: '',
+        sort_order: payments.length + 1,
+      });
+      onPutPayment(saved);
+      setQuickPay((prev) => ({
+        ...prev,
+        po_invoice: '',
+        total_amount: '',
+        deposit_amount: '',
+        due_date: '',
+        status: 'unpaid',
+      }));
+      onToast(`Đã thêm thanh toán cho ${saved.customer_name}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Không thêm được thanh toán', 'error');
+    } finally {
+      setQuickPaySaving(false);
+    }
+  };
+
+  // Modal & Delete Handlers
   const handleSaveOrder = async (input: SaleOrderInput, existingId?: string) => {
     const saved = await saveSaleOrder(
       { ...input, sort_order: existingId ? undefined : orders.length + 1 },
@@ -241,15 +476,6 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     );
     onPutOrder(saved);
     onToast(existingId ? `Đã cập nhật PO ${saved.po_number}` : `Đã thêm PO ${saved.po_number}`);
-  };
-
-  const handleQuickOrderStatus = async (order: SaleOrder, nextStatus: string) => {
-    try {
-      const saved = await saveSaleOrder({ ...order, production_status: nextStatus }, order.id);
-      onPutOrder(saved);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Không đổi được trạng thái', 'error');
-    }
   };
 
   const handleDeleteOrder = async (order: SaleOrder) => {
@@ -270,15 +496,6 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
     );
     onPutShipment(saved);
     onToast(existingId ? 'Đã cập nhật lịch tàu' : 'Đã thêm lịch tàu mới');
-  };
-
-  const handleQuickShipStatus = async (s: SaleShipment, nextStatus: string) => {
-    try {
-      const saved = await saveSaleShipment({ ...s, status: nextStatus }, s.id);
-      onPutShipment(saved);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Không đổi được trạng thái tàu', 'error');
-    }
   };
 
   const handleDeleteShipment = async (s: SaleShipment) => {
@@ -340,17 +557,9 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
   };
 
   const openAddForCurrentTab = () => {
-    if (subTab === 'production') {
-      setOrderModal({
-        open: true,
-        editing: null,
-        duplicateFrom: null,
-      });
-    } else if (subTab === 'shipping') {
-      setShipModal({ open: true, editing: null, duplicateFrom: null });
-    } else {
-      setPayModal({ open: true, editing: null });
-    }
+    if (subTab === 'production') setOrderModal({ open: true, editing: null, duplicateFrom: null });
+    else if (subTab === 'shipping') setShipModal({ open: true, editing: null, duplicateFrom: null });
+    else setPayModal({ open: true, editing: null });
   };
 
   const unpaidSummaryText = useMemo(() => {
@@ -394,8 +603,15 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
 
   return (
     <div className="h-full flex flex-col bg-slate-50 overflow-hidden">
+      {/* Shared datalist for customer autocomplete across inline cells */}
+      <datalist id="inline-sale-customers">
+        {allCustomers.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+
       {/* Top Toolbar & KPI Summary */}
-      <div className="bg-white border-b border-slate-200 px-5 py-3.5 space-y-3 shrink-0">
+      <div className="bg-white border-b border-slate-200 px-5 py-3 space-y-2.5 shrink-0">
         {/* Row 1: Title + Privacy Badge + Primary Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -413,20 +629,20 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
             <button
               type="button"
               onClick={openAddForCurrentTab}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               {subTab === 'production'
-                ? 'Thêm PO mới'
+                ? 'Form thêm PO'
                 : subTab === 'shipping'
-                ? 'Thêm lịch tàu'
-                : 'Thêm thanh toán'}
+                ? 'Form thêm tàu'
+                : 'Form thêm TT'}
             </button>
 
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               Import Excel
@@ -435,7 +651,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
             <button
               type="button"
               onClick={() => exportSaleOrdersWorkbook(orders, shipments, payments, ownerLabel)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
               title="Xuất toàn bộ ra file Excel (mỗi khách 1 sheet + Shipping + Payment)"
             >
               <Download className="w-3.5 h-3.5" />
@@ -446,7 +662,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
               type="button"
               onClick={onRefresh}
               disabled={loading}
-              className="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition cursor-pointer"
+              className="p-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition cursor-pointer"
               title="Tải lại dữ liệu"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
@@ -462,14 +678,14 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
               setSubTab('production');
               setScheduleFilter('active');
             }}
-            className="text-left p-3 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-50 transition cursor-pointer"
+            className="text-left p-2.5 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-50 transition cursor-pointer"
           >
             <div className="flex items-center justify-between text-xs font-bold text-blue-800">
               <span>Đơn đang sản xuất</span>
               <Factory className="w-4 h-4 text-blue-600" />
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-blue-950 font-mono">{kpi.activeCount}</span>
+            <div className="mt-0.5 flex items-baseline gap-2">
+              <span className="text-xl font-extrabold text-blue-950 font-mono">{kpi.activeCount}</span>
               <span className="text-xs text-blue-700 font-semibold">
                 PO · {kpi.activeQty.toLocaleString('vi-VN')} pcs
               </span>
@@ -482,7 +698,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
               setSubTab('production');
               setScheduleFilter('delay');
             }}
-            className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+            className={`text-left p-2.5 rounded-xl border transition cursor-pointer ${
               kpi.delayCount > 0
                 ? 'border-rose-300 bg-rose-50 hover:bg-rose-100/70'
                 : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
@@ -496,9 +712,9 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
               <span>Cảnh báo Trễ ETD (DELAY)</span>
               <AlertTriangle className={`w-4 h-4 ${kpi.delayCount > 0 ? 'text-rose-600' : 'text-slate-400'}`} />
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
+            <div className="mt-0.5 flex items-baseline gap-2">
               <span
-                className={`text-2xl font-extrabold font-mono ${
+                className={`text-xl font-extrabold font-mono ${
                   kpi.delayCount > 0 ? 'text-rose-700' : 'text-slate-700'
                 }`}
               >
@@ -513,14 +729,14 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('shipping')}
-            className="text-left p-3 rounded-xl border border-cyan-200 bg-cyan-50/60 hover:bg-cyan-50 transition cursor-pointer"
+            className="text-left p-2.5 rounded-xl border border-cyan-200 bg-cyan-50/60 hover:bg-cyan-50 transition cursor-pointer"
           >
             <div className="flex items-center justify-between text-xs font-bold text-cyan-900">
               <span>Lịch tàu (Shipping Status)</span>
               <Ship className="w-4 h-4 text-cyan-600" />
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-cyan-950 font-mono">{shipments.length}</span>
+            <div className="mt-0.5 flex items-baseline gap-2">
+              <span className="text-xl font-extrabold text-cyan-950 font-mono">{shipments.length}</span>
               <span className="text-xs text-cyan-800 font-semibold">
                 lô · {kpi.activeShipments} đang xử lý
               </span>
@@ -530,14 +746,14 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('payment')}
-            className="text-left p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 transition cursor-pointer"
+            className="text-left p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 transition cursor-pointer"
           >
             <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
               <span>Công nợ chưa thu (Payment)</span>
               <Wallet className="w-4 h-4 text-emerald-600" />
             </div>
-            <div className="mt-1 flex items-baseline gap-2 min-w-0">
-              <span className="text-xl font-extrabold text-emerald-950 font-mono truncate">
+            <div className="mt-0.5 flex items-baseline gap-2 min-w-0">
+              <span className="text-lg font-extrabold text-emerald-950 font-mono truncate">
                 {unpaidSummaryText}
               </span>
               {kpi.overduePayments > 0 && (
@@ -550,7 +766,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
         </div>
 
         {/* Row 3: Sub-tabs + Search + View Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
             <button
               type="button"
@@ -620,10 +836,10 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
                     ? 'bg-slate-800 text-white border-slate-800'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
-                title="Chuyển đổi giữa chế độ tổng quan gọn và đầy đủ 19 cột Excel"
+                title="Chuyển đổi giữa bảng đầy đủ 19 cột nhập trực tiếp như Excel và chế độ tổng quan gọn"
               >
                 <Columns className="w-3.5 h-3.5" />
-                {fullColumns ? 'Đầy đủ 19 cột' : 'Chế độ Gọn'}
+                {fullColumns ? 'Bảng Excel (19 cột)' : 'Chế độ Gọn'}
               </button>
             )}
           </div>
@@ -636,7 +852,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedCustomer('ALL')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 selectedCustomer === 'ALL'
                   ? 'bg-blue-700 text-white'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -652,7 +868,7 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
                 key={c.name}
                 type="button"
                 onClick={() => setSelectedCustomer(c.name)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   selectedCustomer === c.name
                     ? 'bg-blue-700 text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -749,565 +965,1034 @@ export const SaleOrdersView: React.FC<SaleOrdersViewProps> = ({
         )}
       </div>
 
+      {/* Inline Editing Tip Bar */}
+      <div className="mx-5 mt-2.5 px-3.5 py-1.5 rounded-xl bg-blue-50/80 border border-blue-200/80 text-blue-900 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span className="inline-flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          <span>
+            <strong>Nhập &amp; sửa trực tiếp như Excel:</strong> Bấm vào bất kỳ ô nào để gõ sửa ngay (<strong>Enter</strong> hoặc bấm ra ngoài để tự lưu, <strong>Esc</strong> để hủy) · Thêm dòng mới ngay ở hàng cuối bảng.
+          </span>
+        </span>
+      </div>
+
       {/* Offline / Error Banner */}
       {error && (
-        <div className="mx-5 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center gap-2">
+        <div className="mx-5 mt-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Main Table Region */}
-      <div className="flex-1 min-h-0 overflow-auto p-5 pt-3">
+      {/* Main Editable Spreadsheet Table Region */}
+      <div className="flex-1 min-h-0 overflow-auto p-5 pt-2.5">
         {/* ======================== SUB-TAB 1: PRODUCTION ======================== */}
         {subTab === 'production' && (
-          <>
-            {orders.length === 0 ? (
-              <div className="h-72 flex flex-col items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 p-6 text-center">
-                <Package className="w-11 h-11 text-slate-300 mb-2" />
-                <div className="font-bold text-slate-800 text-base">
-                  Sổ theo dõi đơn hàng của bạn đang trống
-                </div>
-                <p className="text-xs mt-1 max-w-md leading-relaxed">
-                  Bạn có thể bấm <strong>Import Excel</strong> để nạp ngay file theo dõi nhiều khách hàng
-                  (TRANSCO, KODIAK, Shipping Status...) hoặc bấm <strong>Thêm PO mới</strong> để tạo trực tiếp.
-                </p>
-                <div className="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setImportOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Upload className="w-4 h-4" /> Import file Excel cũ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrderModal({ open: true })}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" /> Thêm PO đầu tiên
-                  </button>
-                </div>
-              </div>
-            ) : filteredOrders.length === 0 ? (
-              <div className="h-44 flex flex-col items-center justify-center bg-white rounded-2xl border border-slate-200 text-slate-500">
-                <div className="text-sm font-semibold text-slate-700">Không có PO nào khớp bộ lọc</div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCustomer('ALL');
-                    setScheduleFilter('ALL');
-                    setSearchQuery('');
-                  }}
-                  className="mt-2 px-3 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold cursor-pointer"
-                >
-                  Xem tất cả đơn hàng
-                </button>
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full table-auto border-collapse text-[13px]">
-                    <thead className="bg-[#1F3864] text-white text-[11px] uppercase sticky top-0 z-10">
-                      <tr className="divide-x divide-white/15">
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Khách hàng</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">PO / Order No</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[140px]">Sản phẩm</th>
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap">Qty</th>
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full table-auto border-collapse text-[13px]">
+                <thead className="bg-[#1F3864] text-white text-[11px] uppercase sticky top-0 z-10">
+                  <tr className="divide-x divide-white/15">
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[112px]">Khách hàng</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[130px]">PO / Order No</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[140px]">Sản phẩm</th>
+                    <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap min-w-[88px]">Qty</th>
+
+                    {fullColumns ? (
+                      <>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[84px]">Dệt</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[84px]">In</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[84px]">Ép nhiệt</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[84px]">May</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">GC về</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">Tem nhãn</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">Phụ liệu</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[96px]">Thùng</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[96px]">Đóng gói</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[96px]">Booking</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">CRD</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">Req. ETD</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[88px]">Kiểm hàng</th>
+                        <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[94px] bg-blue-900">
+                          Fty ETD
+                        </th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[160px]">
+                          Công đoạn SX
+                        </th>
+                        <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[140px]">
+                          Thùng / Tem
+                        </th>
+                        <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[120px]">
+                          Đóng gói / Bkg
+                        </th>
+                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">CRD</th>
+                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap min-w-[94px] bg-blue-900">
+                          Factory ETD
+                        </th>
+                      </>
+                    )}
+
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[128px]">Trạng thái SX</th>
+                    <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Cảnh báo</th>
+                    {fullColumns && (
+                      <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[130px]">Ghi chú</th>
+                    )}
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredOrders.map(({ order, sched }) => {
+                    const stageChips = [
+                      order.weaving_start && `Dệt: ${order.weaving_start}`,
+                      order.printing_start && `In: ${order.printing_start}`,
+                      order.heat_seal_start && `Ép: ${order.heat_seal_start}`,
+                      order.sewing_start && `May: ${order.sewing_start}`,
+                      order.subcontract_return && `GC về: ${order.subcontract_return}`,
+                    ].filter(Boolean) as string[];
+
+                    return (
+                      <tr
+                        key={order.id}
+                        className={`divide-x divide-slate-100 transition ${
+                          sched.state === 'delay'
+                            ? 'bg-rose-50/45 hover:bg-rose-50/80'
+                            : 'even:bg-slate-50/60 hover:bg-blue-50/50'
+                        }`}
+                      >
+                        <td className="px-1.5 py-1.5 whitespace-nowrap">
+                          <InlineTextCell
+                            value={order.customer_name}
+                            datalistId="inline-sale-customers"
+                            className="font-bold text-blue-900 text-xs"
+                            onCommit={(v) => patchOrderField(order, 'customer_name', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5 whitespace-nowrap">
+                          <InlineTextCell
+                            value={order.po_number}
+                            className="font-mono font-bold text-slate-900 text-xs"
+                            onCommit={(v) => patchOrderField(order, 'po_number', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineTextCell
+                            value={order.product}
+                            className="font-semibold text-slate-800 text-xs"
+                            onCommit={(v) => patchOrderField(order, 'product', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5 whitespace-nowrap">
+                          <InlineNumberCell
+                            value={order.qty}
+                            className="font-bold text-slate-800 text-xs"
+                            onCommit={(v) => patchOrderField(order, 'qty', v !== null ? Math.round(v) : null)}
+                          />
+                        </td>
 
                         {fullColumns ? (
                           <>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Dệt</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">In</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Ép nhiệt</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">May</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">GC về</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Tem nhãn</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Phụ liệu</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Thùng</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Đóng gói</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Booking</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">CRD</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Req. ETD</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Kiểm hàng</th>
-                            <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap bg-blue-900">
-                              Fty ETD
-                            </th>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.weaving_start}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'weaving_start', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.printing_start}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'printing_start', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.heat_seal_start}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'heat_seal_start', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.sewing_start}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'sewing_start', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.subcontract_return}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'subcontract_return', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.label_order}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'label_order', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.other_item_order}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'other_item_order', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.carton_order}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'carton_order', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.packing_status}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'packing_status', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.ship_booking}
+                                align="center"
+                                className="text-xs font-semibold text-cyan-800"
+                                onCommit={(v) => patchOrderField(order, 'ship_booking', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineDateCell
+                                value={order.crd_date}
+                                className="text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'crd_date', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineDateCell
+                                value={order.request_fty_etd}
+                                className="text-slate-600"
+                                onCommit={(v) => patchOrderField(order, 'request_fty_etd', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineTextCell
+                                value={order.inspection_date}
+                                align="center"
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'inspection_date', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5 bg-blue-50/40">
+                              <InlineDateCell
+                                value={order.factory_etd}
+                                className="font-bold text-blue-900"
+                                onCommit={(v) => patchOrderField(order, 'factory_etd', v)}
+                              />
+                            </td>
                           </>
                         ) : (
                           <>
-                            <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[180px]">
-                              Công đoạn SX
-                            </th>
-                            <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[165px]">
-                              Vật tư (Tem / Thùng)
-                            </th>
-                            <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap min-w-[130px]">
-                              Đóng gói &amp; Bkg
-                            </th>
-                            <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap">CRD</th>
-                            <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap bg-blue-900">
-                              Factory ETD
-                            </th>
+                            <td
+                              onClick={() => setFullColumns(true)}
+                              title="Bấm để mở đủ 19 cột sửa từng công đoạn"
+                              className="px-2.5 py-1.5 text-xs cursor-pointer hover:bg-blue-50/60"
+                            >
+                              {stageChips.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {stageChips.map((c, i) => (
+                                    <span
+                                      key={i}
+                                      className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200/80 text-[11px]"
+                                    >
+                                      {c}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="px-1.5 py-1.5">
+                              <InlineTextCell
+                                value={order.carton_order}
+                                placeholder="Thùng..."
+                                className="text-xs text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'carton_order', v)}
+                              />
+                            </td>
+                            <td className="px-1.5 py-1.5">
+                              <InlineTextCell
+                                value={order.ship_booking}
+                                placeholder="Booking..."
+                                className="text-xs font-semibold text-cyan-800"
+                                onCommit={(v) => patchOrderField(order, 'ship_booking', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5">
+                              <InlineDateCell
+                                value={order.crd_date}
+                                className="text-slate-700"
+                                onCommit={(v) => patchOrderField(order, 'crd_date', v)}
+                              />
+                            </td>
+                            <td className="px-1 py-1.5 bg-blue-50/40">
+                              <InlineDateCell
+                                value={order.factory_etd}
+                                className="font-bold text-blue-900"
+                                onCommit={(v) => patchOrderField(order, 'factory_etd', v)}
+                              />
+                            </td>
                           </>
                         )}
 
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Trạng thái SX</th>
-                        <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap">Cảnh báo</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredOrders.map(({ order, sched }) => {
-                        const stageChips = [
-                          order.weaving_start && `Dệt: ${order.weaving_start}`,
-                          order.printing_start && `In: ${order.printing_start}`,
-                          order.heat_seal_start && `Ép: ${order.heat_seal_start}`,
-                          order.sewing_start && `May: ${order.sewing_start}`,
-                          order.subcontract_return && `GC về: ${order.subcontract_return}`,
-                        ].filter(Boolean) as string[];
-
-                        const matChips = [
-                          order.label_order && `Tem: ${order.label_order}`,
-                          order.other_item_order && `PL: ${order.other_item_order}`,
-                          order.carton_order && `Thùng: ${order.carton_order}`,
-                        ].filter(Boolean) as string[];
-
-                        return (
-                          <tr
-                            key={order.id}
-                            className={`divide-x divide-slate-100 transition ${
-                              sched.state === 'delay'
-                                ? 'bg-rose-50/45 hover:bg-rose-50'
-                                : 'even:bg-slate-50/70 hover:bg-blue-50/70'
-                            }`}
+                        <td className="px-2 py-1.5 whitespace-nowrap">
+                          <select
+                            value={order.production_status}
+                            onChange={(e) => patchOrderField(order, 'production_status', e.target.value)}
+                            className={`text-xs font-bold px-2 py-1 rounded-lg border cursor-pointer focus:outline-none ${productionStatusBadgeClass(
+                              order.production_status
+                            )}`}
                           >
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-100 text-xs font-bold">
-                                {order.customer_name}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
-                              {order.po_number}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-800">
-                              <div className="font-semibold leading-snug">{order.product || '—'}</div>
-                              {order.note && (
-                                <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[200px]" title={order.note}>
-                                  {order.note}
-                                </div>
+                            <option value="">— Chưa bắt đầu —</option>
+                            {PRODUCTION_STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                            {order.production_status &&
+                              !(PRODUCTION_STATUS_OPTIONS as readonly string[]).includes(order.production_status) && (
+                                <option value={order.production_status}>{order.production_status}</option>
                               )}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
-                              {order.qty !== null ? order.qty.toLocaleString('vi-VN') : '—'}
-                            </td>
+                          </select>
+                        </td>
 
-                            {fullColumns ? (
-                              <>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.weaving_start || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.printing_start || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.heat_seal_start || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.sewing_start || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.subcontract_return || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.label_order || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.other_item_order || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.carton_order || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.packing_status || '—'}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.ship_booking || '—'}</td>
-                                <td className="px-2.5 py-2 text-center font-mono text-xs whitespace-nowrap">{formatShortDateVN(order.crd_date)}</td>
-                                <td className="px-2.5 py-2 text-center font-mono text-xs whitespace-nowrap">{formatShortDateVN(order.request_fty_etd)}</td>
-                                <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">{order.inspection_date || '—'}</td>
-                                <td className="px-2.5 py-2 text-center font-mono text-xs font-bold text-blue-900 bg-blue-50/40 whitespace-nowrap">
-                                  {formatShortDateVN(order.factory_etd)}
-                                </td>
-                              </>
-                            ) : (
-                              <>
-                                <td className="px-3 py-2 text-xs">
-                                  {stageChips.length > 0 ? (
-                                    <div className="flex flex-wrap gap-1">
-                                      {stageChips.map((c, i) => (
-                                        <span
-                                          key={i}
-                                          className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200/80 text-[11px] font-medium"
-                                        >
-                                          {c}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <span className="text-slate-300">—</span>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2 text-xs">
-                                  {matChips.length > 0 ? (
-                                    <div className="space-y-0.5">
-                                      {matChips.map((m, i) => (
-                                        <div key={i} className="text-[11.5px] text-slate-700 leading-tight">
-                                          {m}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <span className="text-slate-300">—</span>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2 text-xs">
-                                  {order.packing_status || order.ship_booking ? (
-                                    <div className="space-y-0.5">
-                                      {order.packing_status && (
-                                        <div className="text-[11.5px] font-semibold text-slate-700">
-                                          {order.packing_status}
-                                        </div>
-                                      )}
-                                      {order.ship_booking && (
-                                        <div className="text-[11px] text-cyan-800 font-semibold">
-                                          Bkg: {order.ship_booking}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <span className="text-slate-300">—</span>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2 text-center font-mono text-xs text-slate-700 whitespace-nowrap">
-                                  <div>{formatShortDateVN(order.crd_date)}</div>
-                                  {order.inspection_date && order.inspection_date !== '-' && (
-                                    <div className="text-[10px] text-slate-400">QC: {order.inspection_date}</div>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2 text-center font-mono text-xs font-bold text-blue-900 bg-blue-50/40 whitespace-nowrap">
-                                  {formatShortDateVN(order.factory_etd)}
-                                </td>
-                              </>
-                            )}
+                        <td className="px-2 py-1.5 text-center whitespace-nowrap">{renderDelayBadge(sched)}</td>
 
-                            <td className="px-2.5 py-2 whitespace-nowrap">
-                              <select
-                                value={order.production_status}
-                                onChange={(e) => handleQuickOrderStatus(order, e.target.value)}
-                                className={`text-xs font-bold px-2 py-1 rounded-lg border cursor-pointer focus:outline-none ${productionStatusBadgeClass(
-                                  order.production_status
-                                )}`}
-                              >
-                                <option value="">— Chưa bắt đầu —</option>
-                                {PRODUCTION_STATUS_OPTIONS.map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                                {order.production_status &&
-                                  !(PRODUCTION_STATUS_OPTIONS as readonly string[]).includes(order.production_status) && (
-                                    <option value={order.production_status}>{order.production_status}</option>
-                                  )}
-                              </select>
-                            </td>
+                        {fullColumns && (
+                          <td className="px-1.5 py-1.5">
+                            <InlineTextCell
+                              value={order.note}
+                              placeholder="Ghi chú..."
+                              className="text-xs text-slate-600"
+                              onCommit={(v) => patchOrderField(order, 'note', v)}
+                            />
+                          </td>
+                        )}
 
-                            <td className="px-2.5 py-2 text-center whitespace-nowrap">
-                              {renderDelayBadge(sched)}
-                            </td>
+                        <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setOrderModal({ open: true, editing: order })}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
+                              title="Mở form đầy đủ"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOrderModal({ open: true, duplicateFrom: order })}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
+                              title="Nhân bản nhanh PO này"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOrder(order)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              title="Xóa PO"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
 
-                            <td className="px-2 py-2 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setOrderModal({ open: true, editing: order })}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
-                                  title="Chỉnh sửa chi tiết PO"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setOrderModal({ open: true, duplicateFrom: order })}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
-                                  title="Nhân bản nhanh PO này"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteOrder(order)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                  title="Xóa PO"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
+                  {/* Direct Inline Quick-Add Row for Production Orders */}
+                  <tr className="bg-emerald-50/70 border-t-2 border-emerald-200 divide-x divide-emerald-200/70">
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        list="inline-sale-customers"
+                        value={quickOrder.customer_name}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, customer_name: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddOrder()}
+                        placeholder={selectedCustomer !== 'ALL' ? selectedCustomer : '+ Khách hàng *'}
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-bold focus:outline-none focus:border-blue-600"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickOrder.po_number}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, po_number: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddOrder()}
+                        placeholder="Số PO mới *"
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-mono font-bold focus:outline-none focus:border-blue-600"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickOrder.product}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, product: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddOrder()}
+                        placeholder="Sản phẩm..."
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs focus:outline-none focus:border-blue-600"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={quickOrder.qty}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, qty: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddOrder()}
+                        placeholder="SL (Qty)"
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-mono text-right focus:outline-none focus:border-blue-600"
+                      />
+                    </td>
+
+                    <td
+                      colSpan={fullColumns ? 10 : 3}
+                      className="px-3 py-2 text-[11.5px] text-emerald-800 italic"
+                    >
+                      Gõ nhanh Khách + PO + Sản phẩm + SL rồi bấm <strong>Enter</strong> để tạo dòng, sau đó bấm trực tiếp từng ô công đoạn để điền tiếp!
+                    </td>
+
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="date"
+                        value={quickOrder.crd_date}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, crd_date: e.target.value }))}
+                        title="CRD"
+                        className="w-[116px] px-1 py-1 rounded border border-emerald-300 bg-white text-[11px] font-mono"
+                      />
+                    </td>
+                    {fullColumns && <td colSpan={2} className="px-2 py-2 text-center text-xs text-slate-300">—</td>}
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="date"
+                        value={quickOrder.factory_etd}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, factory_etd: e.target.value }))}
+                        title="Factory ETD"
+                        className="w-[116px] px-1 py-1 rounded border border-blue-400 bg-white text-[11px] font-mono font-bold"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <select
+                        value={quickOrder.production_status}
+                        onChange={(e) => setQuickOrder((p) => ({ ...p, production_status: e.target.value }))}
+                        className="w-full px-1.5 py-1 rounded border border-emerald-300 bg-white text-xs font-semibold"
+                      >
+                        <option value="">Trạng thái</option>
+                        {PRODUCTION_STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td colSpan={fullColumns ? 3 : 2} className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        disabled={quickOrderSaving}
+                        onClick={handleQuickAddOrder}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-xs font-bold shadow-2xs cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {quickOrderSaving ? 'Đang lưu...' : 'Thêm dòng'}
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
 
         {/* ======================== SUB-TAB 2: SHIPPING ======================== */}
         {subTab === 'shipping' && (
-          <>
-            {shipments.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 p-6 text-center">
-                <Ship className="w-10 h-10 text-slate-300 mb-2" />
-                <div className="font-bold text-slate-800">Chưa có lịch tàu (Shipping Status)</div>
-                <p className="text-xs mt-1">Bấm <strong>Import Excel</strong> hoặc <strong>Thêm lịch tàu</strong> để bắt đầu theo dõi Booking &amp; Cutoff.</p>
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full table-auto border-collapse text-[13px]">
-                    <thead className="bg-[#164E63] text-white text-[11px] uppercase sticky top-0 z-10">
-                      <tr className="divide-x divide-white/15">
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Khách hàng</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">PO / SO</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Booking No</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Forwarder</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">POD</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Loại</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap bg-cyan-900">ETD</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">ETA Đích</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">CY / SI / VGM Cutoff</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">CRD / Loading</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Trạng thái</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredShipments.map((s) => (
-                        <tr key={s.id} className="even:bg-slate-50/70 hover:bg-cyan-50/50 transition divide-x divide-slate-100">
-                          <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-900 border border-cyan-200 text-xs font-bold">
-                              {s.customer_name}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">{s.po_so || '—'}</td>
-                          <td className="px-3 py-2.5 font-mono text-xs text-slate-800 whitespace-nowrap">{s.booking_no || '—'}</td>
-                          <td className="px-3 py-2.5 text-xs font-medium text-slate-700 whitespace-nowrap">{s.forwarder || '—'}</td>
-                          <td className="px-3 py-2.5 text-xs font-bold text-slate-800 whitespace-nowrap">{s.pod || '—'}</td>
-                          <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                                s.ctn_type === 'LCL'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : s.ctn_type === 'AIR'
-                                  ? 'bg-violet-100 text-violet-800'
-                                  : 'bg-blue-100 text-blue-800'
-                              }`}
-                            >
-                              {s.ctn_type}
-                            </span>
-                          </td>
-                          <td className="px-2.5 py-2.5 text-center font-mono text-xs font-bold text-cyan-900 bg-cyan-50/40 whitespace-nowrap">
-                            {formatShortDateVN(s.etd)}
-                          </td>
-                          <td className="px-2.5 py-2.5 text-center font-mono text-xs text-slate-600 whitespace-nowrap">
-                            {formatShortDateVN(s.eta)}
-                          </td>
-                          <td className="px-3 py-2 text-xs">
-                            {s.cy_cutoff || s.si_cutoff || s.vgm_cutoff ? (
-                              <div className="space-y-0.5 text-[11px]">
-                                {s.cy_cutoff && (
-                                  <div>
-                                    <strong className="text-rose-700">CY:</strong> {s.cy_cutoff}
-                                  </div>
-                                )}
-                                {s.si_cutoff && (
-                                  <div>
-                                    <strong className="text-amber-700">SI:</strong> {s.si_cutoff}
-                                  </div>
-                                )}
-                                {s.vgm_cutoff && (
-                                  <div>
-                                    <strong className="text-slate-600">VGM:</strong> {s.vgm_cutoff}
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-300">—</span>
-                            )}
-                          </td>
-                          <td className="px-2.5 py-2 text-center text-xs whitespace-nowrap">
-                            <div>{s.crd_date || '—'}</div>
-                            {s.loading_date && (
-                              <div className="text-[10.5px] text-emerald-700 font-semibold">Load: {s.loading_date}</div>
-                            )}
-                          </td>
-                          <td className="px-2.5 py-2 whitespace-nowrap">
-                            <select
-                              value={s.status}
-                              onChange={(e) => handleQuickShipStatus(s, e.target.value)}
-                              className="text-xs font-bold px-2 py-1 rounded-lg border border-slate-300 bg-white cursor-pointer"
-                            >
-                              <option value="">— Chưa chọn —</option>
-                              {SHIPMENT_STATUS_OPTIONS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                              {s.status && !(SHIPMENT_STATUS_OPTIONS as readonly string[]).includes(s.status) && (
-                                <option value={s.status}>{s.status}</option>
-                              )}
-                            </select>
-                          </td>
-                          <td className="px-2 py-2 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => setShipModal({ open: true, editing: s })}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-700 hover:bg-cyan-100/70 transition cursor-pointer"
-                                title="Sửa lịch tàu"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setShipModal({ open: true, duplicateFrom: s })}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
-                                title="Nhân bản lịch tàu"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteShipment(s)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                title="Xóa"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full table-auto border-collapse text-[13px]">
+                <thead className="bg-[#164E63] text-white text-[11px] uppercase sticky top-0 z-10">
+                  <tr className="divide-x divide-white/15">
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[110px]">Khách hàng</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[115px]">PO / SO</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[135px]">Booking No</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[105px]">Forwarder</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[105px]">POD</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap">Loại</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap bg-cyan-900 min-w-[92px]">ETD</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[92px]">ETA Đích</th>
+                    <th className="px-2 py-2.5 text-left font-bold whitespace-nowrap min-w-[110px]">CY Cutoff</th>
+                    <th className="px-2 py-2.5 text-left font-bold whitespace-nowrap min-w-[105px]">SI Cutoff</th>
+                    <th className="px-2 py-2.5 text-left font-bold whitespace-nowrap min-w-[105px]">VGM Cutoff</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[90px]">CRD Date</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[90px]">Loading</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[120px]">Trạng thái</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredShipments.map((s) => (
+                    <tr key={s.id} className="even:bg-slate-50/70 hover:bg-cyan-50/50 transition divide-x divide-slate-100">
+                      <td className="px-1.5 py-1.5">
+                        <InlineTextCell
+                          value={s.customer_name}
+                          datalistId="inline-sale-customers"
+                          className="font-bold text-cyan-900 text-xs"
+                          onCommit={(v) => patchShipmentField(s, 'customer_name', v)}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <InlineTextCell
+                          value={s.po_so}
+                          className="font-semibold text-slate-900 text-xs"
+                          onCommit={(v) => patchShipmentField(s, 'po_so', v)}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <InlineTextCell
+                          value={s.booking_no}
+                          className="font-mono text-xs text-slate-800"
+                          onCommit={(v) => patchShipmentField(s, 'booking_no', v)}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <InlineTextCell
+                          value={s.forwarder}
+                          className="text-xs text-slate-700"
+                          onCommit={(v) => patchShipmentField(s, 'forwarder', v)}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <InlineTextCell
+                          value={s.pod}
+                          className="text-xs font-bold text-slate-800"
+                          onCommit={(v) => patchShipmentField(s, 'pod', v)}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5 text-center">
+                        <select
+                          value={s.ctn_type}
+                          onChange={(e) => patchShipmentField(s, 'ctn_type', e.target.value)}
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-bold cursor-pointer focus:outline-none ${
+                            s.ctn_type === 'LCL'
+                              ? 'bg-amber-100 text-amber-800'
+                              : s.ctn_type === 'AIR'
+                              ? 'bg-violet-100 text-violet-800'
+                              : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          {CTN_TYPE_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-1 py-1.5 bg-cyan-50/40">
+                        <InlineDateCell
+                          value={s.etd}
+                          className="font-bold text-cyan-900"
+                          onCommit={(v) => patchShipmentField(s, 'etd', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineDateCell
+                          value={s.eta}
+                          className="text-slate-600"
+                          onCommit={(v) => patchShipmentField(s, 'eta', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineTextCell
+                          value={s.cy_cutoff}
+                          className="text-xs font-semibold text-rose-700"
+                          onCommit={(v) => patchShipmentField(s, 'cy_cutoff', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineTextCell
+                          value={s.si_cutoff}
+                          className="text-xs text-amber-800"
+                          onCommit={(v) => patchShipmentField(s, 'si_cutoff', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineTextCell
+                          value={s.vgm_cutoff}
+                          className="text-xs text-slate-700"
+                          onCommit={(v) => patchShipmentField(s, 'vgm_cutoff', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineTextCell
+                          value={s.crd_date}
+                          align="center"
+                          className="text-xs text-slate-700"
+                          onCommit={(v) => patchShipmentField(s, 'crd_date', v)}
+                        />
+                      </td>
+                      <td className="px-1 py-1.5">
+                        <InlineTextCell
+                          value={s.loading_date}
+                          align="center"
+                          className="text-xs font-semibold text-emerald-700"
+                          onCommit={(v) => patchShipmentField(s, 'loading_date', v)}
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 whitespace-nowrap">
+                        <select
+                          value={s.status}
+                          onChange={(e) => patchShipmentField(s, 'status', e.target.value)}
+                          className="text-xs font-bold px-2 py-1 rounded-lg border border-slate-300 bg-white cursor-pointer"
+                        >
+                          <option value="">— Chưa chọn —</option>
+                          {SHIPMENT_STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                          {s.status && !(SHIPMENT_STATUS_OPTIONS as readonly string[]).includes(s.status) && (
+                            <option value={s.status}>{s.status}</option>
+                          )}
+                        </select>
+                      </td>
+                      <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setShipModal({ open: true, editing: s })}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-700 hover:bg-cyan-100/70 transition cursor-pointer"
+                            title="Mở form đầy đủ"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShipModal({ open: true, duplicateFrom: s })}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
+                            title="Nhân bản lịch tàu"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteShipment(s)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Xóa"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+
+                  {/* Direct Inline Quick-Add Row for Shipping */}
+                  <tr className="bg-cyan-50/70 border-t-2 border-cyan-200 divide-x divide-cyan-200/70">
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        list="inline-sale-customers"
+                        value={quickShip.customer_name}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, customer_name: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder={selectedCustomer !== 'ALL' ? selectedCustomer : '+ Khách hàng *'}
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs font-bold"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickShip.po_so}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, po_so: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder="PO / SO..."
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickShip.booking_no}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, booking_no: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder="Booking No..."
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs font-mono"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickShip.forwarder}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, forwarder: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder="Forwarder..."
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickShip.pod}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, pod: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder="POD..."
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <select
+                        value={quickShip.ctn_type}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, ctn_type: e.target.value }))}
+                        className="px-1.5 py-1 rounded border border-cyan-300 bg-white text-xs font-bold"
+                      >
+                        {CTN_TYPE_OPTIONS.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="date"
+                        value={quickShip.etd}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, etd: e.target.value }))}
+                        className="w-[116px] px-1 py-1 rounded border border-cyan-300 bg-white text-[11px] font-mono"
+                      />
+                    </td>
+                    <td className="px-2 py-2 text-center text-xs text-slate-300">—</td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickShip.cy_cutoff}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, cy_cutoff: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddShipment()}
+                        placeholder="CY Cutoff..."
+                        className="w-full px-2 py-1 rounded border border-cyan-300 bg-white text-xs"
+                      />
+                    </td>
+                    <td colSpan={4} className="px-2 py-2 text-[11px] text-cyan-800 italic">
+                      Bấm Enter để thêm nhanh, sau đó bấm trực tiếp từng ô để điền tiếp!
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <select
+                        value={quickShip.status}
+                        onChange={(e) => setQuickShip((p) => ({ ...p, status: e.target.value }))}
+                        className="w-full px-1.5 py-1 rounded border border-cyan-300 bg-white text-xs font-semibold"
+                      >
+                        <option value="">Trạng thái</option>
+                        {SHIPMENT_STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        disabled={quickShipSaving}
+                        onClick={handleQuickAddShipment}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-cyan-700 hover:bg-cyan-800 disabled:bg-cyan-400 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {quickShipSaving ? '...' : 'Thêm'}
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
 
         {/* ======================== SUB-TAB 3: PAYMENT ======================== */}
         {subTab === 'payment' && (
-          <>
-            {payments.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500 p-6 text-center">
-                <Wallet className="w-10 h-10 text-slate-300 mb-2" />
-                <div className="font-bold text-slate-800">Chưa có theo dõi thanh toán (Payment Status)</div>
-                <p className="text-xs mt-1">Bấm <strong>Thêm thanh toán</strong> để ghi nhận đặt cọc, hạn thanh toán và tự động tính công nợ còn lại.</p>
-                <button
-                  type="button"
-                  onClick={() => setPayModal({ open: true })}
-                  className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Thêm khoản thanh toán
-                </button>
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full table-auto border-collapse text-[13px]">
-                    <thead className="bg-emerald-900 text-white text-[11px] uppercase sticky top-0 z-10">
-                      <tr className="divide-x divide-white/15">
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Khách hàng</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">PO / Invoice</th>
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap">Tổng giá trị</th>
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap">Đã cọc</th>
-                        <th className="px-3 py-2.5 text-right font-bold whitespace-nowrap bg-emerald-950">Còn lại (Balance)</th>
-                        <th className="px-3 py-2.5 text-left font-bold whitespace-nowrap">Điều khoản</th>
-                        <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap">Hạn TT</th>
-                        <th className="px-3 py-2.5 text-center font-bold whitespace-nowrap">Trạng thái</th>
-                        <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredPayments.map((p) => {
-                        const { balance, isOverdue, daysOverdue } = computePaymentSummary(p, today);
-                        const meta = PAYMENT_STATUS_META[p.status];
-                        return (
-                          <tr
-                            key={p.id}
-                            className={`divide-x divide-slate-100 transition ${
-                              isOverdue ? 'bg-rose-50/50 hover:bg-rose-50' : 'even:bg-slate-50/70 hover:bg-emerald-50/50'
-                            }`}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full table-auto border-collapse text-[13px]">
+                <thead className="bg-emerald-900 text-white text-[11px] uppercase sticky top-0 z-10">
+                  <tr className="divide-x divide-white/15">
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[115px]">Khách hàng</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[135px]">PO / Invoice</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap">Tiền</th>
+                    <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap min-w-[110px]">Tổng giá trị</th>
+                    <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap min-w-[105px]">Đã cọc</th>
+                    <th className="px-2.5 py-2.5 text-right font-bold whitespace-nowrap bg-emerald-950 min-w-[115px]">
+                      Còn lại (Balance)
+                    </th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[135px]">Điều khoản</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap min-w-[96px]">Hạn TT</th>
+                    <th className="px-2.5 py-2.5 text-center font-bold whitespace-nowrap min-w-[135px]">Trạng thái</th>
+                    <th className="px-2.5 py-2.5 text-left font-bold whitespace-nowrap min-w-[125px]">Ghi chú</th>
+                    <th className="px-2 py-2.5 text-center font-bold whitespace-nowrap">Tác vụ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredPayments.map((p) => {
+                    const { balance, isOverdue, daysOverdue } = computePaymentSummary(p, today);
+                    const meta = PAYMENT_STATUS_META[p.status];
+                    return (
+                      <tr
+                        key={p.id}
+                        className={`divide-x divide-slate-100 transition ${
+                          isOverdue ? 'bg-rose-50/50 hover:bg-rose-50' : 'even:bg-slate-50/70 hover:bg-emerald-50/50'
+                        }`}
+                      >
+                        <td className="px-1.5 py-1.5">
+                          <InlineTextCell
+                            value={p.customer_name}
+                            datalistId="inline-sale-customers"
+                            className="font-bold text-emerald-900 text-xs"
+                            onCommit={(v) => patchPaymentField(p, 'customer_name', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineTextCell
+                            value={p.po_invoice}
+                            className="font-mono font-bold text-slate-900 text-xs"
+                            onCommit={(v) => patchPaymentField(p, 'po_invoice', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5 text-center">
+                          <select
+                            value={p.currency}
+                            onChange={(e) => patchPaymentField(p, 'currency', e.target.value as SaleCurrency)}
+                            className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer"
                           >
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold">
-                                {p.customer_name}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="font-mono font-bold text-slate-900">{p.po_invoice || '—'}</div>
-                              {p.note && <div className="text-[11px] text-slate-500">{p.note}</div>}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
-                              {formatSaleMoney(p.total_amount, p.currency)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-slate-700 whitespace-nowrap">
-                              <div>{formatSaleMoney(p.deposit_amount, p.currency)}</div>
-                              {p.deposit_date && (
-                                <div className="text-[10px] text-slate-400">{formatShortDateVN(p.deposit_date)}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-[14px] font-extrabold text-emerald-900 bg-emerald-50/40 whitespace-nowrap">
-                              {formatSaleMoney(balance, p.currency)}
-                            </td>
-                            <td className="px-3 py-2.5 text-xs text-slate-700 whitespace-nowrap">{p.payment_term || '—'}</td>
-                            <td className="px-3 py-2.5 text-center font-mono text-xs whitespace-nowrap">
-                              <div className={isOverdue ? 'font-bold text-rose-700' : 'text-slate-700'}>
-                                {formatShortDateVN(p.due_date)}
-                              </div>
-                              {isOverdue && (
-                                <div className="text-[10px] font-bold text-rose-600">Quá {daysOverdue} ngày</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                              <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold border ${meta.badgeCls}`}>
-                                {meta.label}
-                              </span>
-                            </td>
-                            <td className="px-2 py-2 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-0.5">
-                                {p.status !== 'paid' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleMarkPaid(p)}
-                                    className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100 transition cursor-pointer"
-                                    title="Đánh dấu đã thanh toán đủ"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setPayModal({ open: true, editing: p })}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-100/70 transition cursor-pointer"
-                                  title="Sửa thanh toán"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePayment(p)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                  title="Xóa"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
+                            <option value="USD">USD</option>
+                            <option value="VND">VND</option>
+                            <option value="EUR">EUR</option>
+                            <option value="CNY">CNY</option>
+                          </select>
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineNumberCell
+                            value={p.total_amount}
+                            allowEmpty={false}
+                            format={(n) => formatSaleMoney(n, p.currency)}
+                            className="font-bold text-slate-800 text-xs"
+                            onCommit={(v) => patchPaymentField(p, 'total_amount', v ?? 0)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineNumberCell
+                            value={p.deposit_amount}
+                            allowEmpty={false}
+                            format={(n) => formatSaleMoney(n, p.currency)}
+                            className="text-slate-700 text-xs"
+                            onCommit={(v) => patchPaymentField(p, 'deposit_amount', v ?? 0)}
+                          />
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-[13.5px] font-extrabold text-emerald-900 bg-emerald-50/40 whitespace-nowrap">
+                          {formatSaleMoney(balance, p.currency)}
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineTextCell
+                            value={p.payment_term}
+                            className="text-xs text-slate-700"
+                            onCommit={(v) => patchPaymentField(p, 'payment_term', v)}
+                          />
+                        </td>
+                        <td className="px-1 py-1.5 text-center">
+                          <InlineDateCell
+                            value={p.due_date}
+                            className={isOverdue ? 'font-bold text-rose-700' : 'text-slate-700'}
+                            onCommit={(v) => patchPaymentField(p, 'due_date', v)}
+                          />
+                          {isOverdue && (
+                            <div className="text-[10px] font-bold text-rose-600">Quá {daysOverdue} ngày</div>
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 text-center whitespace-nowrap">
+                          <select
+                            value={p.status}
+                            onChange={(e) => patchPaymentField(p, 'status', e.target.value as SalePaymentStatus)}
+                            className={`text-[11px] font-bold px-2 py-1 rounded-full border cursor-pointer focus:outline-none ${meta.badgeCls}`}
+                          >
+                            {(Object.keys(PAYMENT_STATUS_META) as SalePaymentStatus[]).map((k) => (
+                              <option key={k} value={k}>
+                                {PAYMENT_STATUS_META[k].label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <InlineTextCell
+                            value={p.note}
+                            placeholder="Ghi chú..."
+                            className="text-xs text-slate-600"
+                            onCommit={(v) => patchPaymentField(p, 'note', v)}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-0.5">
+                            {p.status !== 'paid' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkPaid(p)}
+                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100 transition cursor-pointer"
+                                title="Đánh dấu đã thanh toán đủ"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setPayModal({ open: true, editing: p })}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-100/70 transition cursor-pointer"
+                              title="Mở form đầy đủ"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePayment(p)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              title="Xóa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {/* Direct Inline Quick-Add Row for Payment */}
+                  <tr className="bg-emerald-50/70 border-t-2 border-emerald-200 divide-x divide-emerald-200/70">
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        list="inline-sale-customers"
+                        value={quickPay.customer_name}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, customer_name: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddPayment()}
+                        placeholder={selectedCustomer !== 'ALL' ? selectedCustomer : '+ Khách hàng *'}
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-bold"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickPay.po_invoice}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, po_invoice: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddPayment()}
+                        placeholder="Số PO / Invoice..."
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-mono"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <select
+                        value={quickPay.currency}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, currency: e.target.value as SaleCurrency }))}
+                        className="px-1.5 py-1 rounded border border-emerald-300 bg-white text-xs font-bold"
+                      >
+                        <option value="USD">USD</option>
+                        <option value="VND">VND</option>
+                        <option value="EUR">EUR</option>
+                        <option value="CNY">CNY</option>
+                      </select>
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={quickPay.total_amount}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, total_amount: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddPayment()}
+                        placeholder="Tổng tiền"
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-mono text-right"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={quickPay.deposit_amount}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, deposit_amount: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddPayment()}
+                        placeholder="Đã cọc"
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs font-mono text-right"
+                      />
+                    </td>
+                    <td className="px-2 py-2 text-right font-mono text-xs font-bold text-emerald-800">
+                      {formatSaleMoney(
+                        Math.max(0, (Number(quickPay.total_amount) || 0) - (Number(quickPay.deposit_amount) || 0)),
+                        quickPay.currency
+                      )}
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="text"
+                        value={quickPay.payment_term}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, payment_term: e.target.value }))}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddPayment()}
+                        placeholder="Điều khoản..."
+                        className="w-full px-2 py-1 rounded border border-emerald-300 bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <input
+                        type="date"
+                        value={quickPay.due_date}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, due_date: e.target.value }))}
+                        className="w-[116px] px-1 py-1 rounded border border-emerald-300 bg-white text-[11px] font-mono"
+                      />
+                    </td>
+                    <td className="px-1.5 py-2">
+                      <select
+                        value={quickPay.status}
+                        onChange={(e) => setQuickPay((p) => ({ ...p, status: e.target.value as SalePaymentStatus }))}
+                        className="w-full px-1.5 py-1 rounded border border-emerald-300 bg-white text-xs font-bold"
+                      >
+                        {(Object.keys(PAYMENT_STATUS_META) as SalePaymentStatus[]).map((k) => (
+                          <option key={k} value={k}>
+                            {PAYMENT_STATUS_META[k].label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td colSpan={2} className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        disabled={quickPaySaving}
+                        onClick={handleQuickAddPayment}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-400 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {quickPaySaving ? '...' : 'Thêm dòng'}
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
       </div>
 
