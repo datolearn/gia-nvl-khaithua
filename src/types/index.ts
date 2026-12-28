@@ -188,3 +188,92 @@ export interface CylinderOrder extends CylinderOrderFields {
   sender_department: string;
   created_at: string;
 }
+
+// ============================================================================
+// Private per-Sale Order Tracker (Production + Shipping + Payment)
+// ============================================================================
+
+export type SaleCurrency = 'USD' | 'VND' | 'EUR' | 'CNY';
+export type SalePaymentStatus = 'unpaid' | 'deposit_paid' | 'paid';
+
+export interface SaleOrderInput {
+  customer_name: string;
+  po_number: string;
+  product: string;
+  qty: number | null;
+  weaving_start: string;
+  printing_start: string;
+  heat_seal_start: string;
+  sewing_start: string;
+  subcontract_return: string;
+  label_order: string;
+  other_item_order: string;
+  carton_order: string;
+  packing_status: string;
+  ship_booking: string;
+  crd_date: string | null;
+  request_fty_etd: string | null;
+  inspection_date: string;
+  factory_etd: string | null;
+  production_status: string;
+  note: string;
+  sort_order?: number;
+}
+
+export interface SaleOrder extends SaleOrderInput {
+  id: string;
+  owner_id: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaleShipmentInput {
+  customer_name: string;
+  po_so: string;
+  booking_no: string;
+  forwarder: string;
+  pod: string;
+  ctn_type: string;
+  etd: string | null;
+  eta: string | null;
+  cy_cutoff: string;
+  si_cutoff: string;
+  vgm_cutoff: string;
+  crd_date: string;
+  loading_date: string;
+  status: string;
+  note: string;
+  sort_order?: number;
+}
+
+export interface SaleShipment extends SaleShipmentInput {
+  id: string;
+  owner_id: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SalePaymentInput {
+  customer_name: string;
+  po_invoice: string;
+  currency: SaleCurrency;
+  total_amount: number;
+  deposit_amount: number;
+  deposit_date: string | null;
+  payment_term: string;
+  due_date: string | null;
+  paid_date: string | null;
+  status: SalePaymentStatus;
+  note: string;
+  sort_order?: number;
+}
+
+export interface SalePayment extends SalePaymentInput {
+  id: string;
+  owner_id: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}

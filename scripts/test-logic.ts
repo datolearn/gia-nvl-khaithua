@@ -5,6 +5,8 @@ import { formatCopyText, formatWorkerCopyText, secondaryHeader } from '../src/li
 import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
+import * as XLSX from 'xlsx';
+import { computeOrderSchedule, computePaymentSummary, parseFlexibleDateToIso, parseSaleOrdersWorkbook } from '../src/lib/saleOrders';
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
@@ -263,6 +265,70 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(edited.items[0].sell_price, 51000);
 
     assert.equal(quickRowsToItems([{ ...itemToQuickRow(src), sell_price: '58x' }], opts).errors.length, 1);
+  },
+
+  'sale order schedule, payment balance, and multi-sheet Excel import'() {
+    // Shipped orders are never falsely marked DELAY even when past Factory ETD
+    assert.equal(
+      computeOrderSchedule({ production_status: 'Shipped', factory_etd: '2026-03-27', crd_date: '2026-03-23' }, '2026-12-28').state,
+      'shipped'
+    );
+    assert.equal(
+      computeOrderSchedule({ production_status: 'Printing', factory_etd: '2026-12-20', crd_date: null }, '2026-12-28').state,
+      'delay'
+    );
+    assert.equal(
+      computeOrderSchedule({ production_status: 'Packing', factory_etd: '2026-12-31', crd_date: null }, '2026-12-28').state,
+      'due_soon'
+    );
+    assert.equal(
+      computeOrderSchedule({ production_status: 'Weaving', factory_etd: '2027-01-20', crd_date: null }, '2026-12-28').state,
+      'on_time'
+    );
+
+    // Date parser handles D/M/YY, DD/MM/YYYY, US M/D/YYYY, and ignores "-" / "N/A"
+    assert.equal(parseFlexibleDateToIso('24/3/26'), '2026-03-24');
+    assert.equal(parseFlexibleDateToIso('27/03/2026'), '2026-03-27');
+    assert.equal(parseFlexibleDateToIso('3/26/2026'), '2026-03-26');
+    assert.equal(parseFlexibleDateToIso('N/A'), null);
+    assert.equal(parseFlexibleDateToIso('-'), null);
+
+    // Payment balance + overdue calculation
+    const pay = computePaymentSummary(
+      { total_amount: 10000, deposit_amount: 3000, status: 'deposit_paid', due_date: '2026-12-20' },
+      '2026-12-28'
+    );
+    assert.equal(pay.balance, 7000);
+    assert.equal(pay.isOverdue, true);
+    assert.equal(pay.daysOverdue, 8);
+
+    // Multi-sheet Excel workbook import with merged cells & blank PO continuation
+    const wb = XLSX.utils.book_new();
+    const wsCust = XLSX.utils.aoa_to_sheet([
+      ['PO / Order No', 'Product', 'Qty', 'Label Order Date', 'Carton Order', 'CRD', 'Factory ETD', 'Production Status', 'Delay Check'],
+      ['VPO 1003148-1', 'Xoáy trắng', 345000, '20/4 về', '20/4 về', '27/4/26', '10/5/26', 'Printing', 'DELAY'],
+      ['VPO 1003148-2', 'Xoáy trắng', 345000, '', '', '4/5/26', '22/5/26', '', 'DELAY'],
+      ['', 'Xoáy phụ', 12500, '', '', '', '', '', 'ON TIME'],
+      ['', '', '', '', '', '', '', '', 'ON TIME'],
+    ]);
+    wsCust['!merges'] = [{ s: { r: 1, c: 3 }, e: { r: 2, c: 3 } }];
+    XLSX.utils.book_append_sheet(wb, wsCust, 'TRANSCO');
+
+    const wsShip = XLSX.utils.aoa_to_sheet([
+      ['No', 'Customer', 'PO / SO', 'Booking No', 'Forwarder', 'POD', 'Ctn Type', 'ETD', 'CY Cutoff', 'Status'],
+      [1, 'TRANSCO', '1003121-1', 'YMJAE491313681', 'T.H.I', 'N.Y', 'FCL', '28/03/26', '24/03/26', 'Đã xuất'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, wsShip, 'Shipping Status');
+
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const parsed = parseSaleOrdersWorkbook(buf);
+    assert.equal(parsed.orders.length, 3);
+    assert.equal(parsed.orders[0].customer_name, 'TRANSCO');
+    assert.equal(parsed.orders[1].label_order, '20/4 về'); // inherited from merged range!
+    assert.equal(parsed.orders[2].po_number, 'VPO 1003148-2'); // inherited from previous row!
+    assert.equal(parsed.shipments.length, 1);
+    assert.equal(parsed.shipments[0].booking_no, 'YMJAE491313681');
+    assert.equal(parsed.shipments[0].etd, '2026-03-28');
   },
 };
 
