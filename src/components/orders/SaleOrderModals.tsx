@@ -57,6 +57,7 @@ export const SaleOrderFormModal: React.FC<SaleOrderFormModalProps> = ({
   const [product, setProduct] = useState(src?.product ?? '');
   const [qtyStr, setQtyStr] = useState(src?.qty !== null && src?.qty !== undefined ? String(src.qty) : '');
 
+  const [artworkCylinder, setArtworkCylinder] = useState(src?.artwork_cylinder ?? '');
   const [weavingStart, setWeavingStart] = useState(src?.weaving_start ?? '');
   const [printingStart, setPrintingStart] = useState(src?.printing_start ?? '');
   const [heatSealStart, setHeatSealStart] = useState(src?.heat_seal_start ?? '');
@@ -101,6 +102,7 @@ export const SaleOrderFormModal: React.FC<SaleOrderFormModalProps> = ({
           po_number: poNumber.trim(),
           product: product.trim(),
           qty: qty !== null ? Math.round(qty) : null,
+          artwork_cylinder: artworkCylinder.trim(),
           weaving_start: weavingStart.trim(),
           printing_start: printingStart.trim(),
           heat_seal_start: heatSealStart.trim(),
@@ -273,9 +275,18 @@ export const SaleOrderFormModal: React.FC<SaleOrderFormModalProps> = ({
           {/* Section 3: Materials, Packing & Booking */}
           <div className="space-y-3">
             <div className="text-xs font-bold uppercase tracking-wide text-amber-800 border-b border-amber-100 pb-1">
-              3. Vật tư phụ, Đóng gói & Booking
+              3. Trục in / Duyệt mẫu, Vật tư phụ, Đóng gói & Booking
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-indigo-700 mb-1">Trục in / Duyệt mẫu</label>
+                <input
+                  value={artworkCylinder}
+                  onChange={(e) => setArtworkCylinder(e.target.value)}
+                  placeholder="Đã duyệt / Đợi trục"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50/30 focus:border-blue-600 focus:outline-none text-xs"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Tem nhãn (Label)</label>
                 <input
@@ -424,6 +435,7 @@ export const SaleOrderFormModal: React.FC<SaleOrderFormModalProps> = ({
 interface SaleShipmentFormModalProps {
   initial?: SaleShipment | null;
   duplicateFrom?: SaleShipment | null;
+  prefill?: Partial<SaleShipmentInput> | null;
   existingCustomers: string[];
   onSave: (input: SaleShipmentInput, existingId?: string) => Promise<void>;
   onClose: () => void;
@@ -432,11 +444,12 @@ interface SaleShipmentFormModalProps {
 export const SaleShipmentFormModal: React.FC<SaleShipmentFormModalProps> = ({
   initial,
   duplicateFrom,
+  prefill,
   existingCustomers,
   onSave,
   onClose,
 }) => {
-  const src = initial ?? duplicateFrom;
+  const src = initial ?? duplicateFrom ?? prefill;
   const [customerName, setCustomerName] = useState(src?.customer_name ?? '');
   const [poSo, setPoSo] = useState(src?.po_so ?? '');
   const [bookingNo, setBookingNo] = useState(src?.booking_no ?? '');
@@ -721,6 +734,7 @@ export const SaleShipmentFormModal: React.FC<SaleShipmentFormModalProps> = ({
 
 interface SalePaymentFormModalProps {
   initial?: SalePayment | null;
+  prefill?: Partial<SalePaymentInput> | null;
   existingCustomers: string[];
   onSave: (input: SalePaymentInput, existingId?: string) => Promise<void>;
   onClose: () => void;
@@ -728,21 +742,27 @@ interface SalePaymentFormModalProps {
 
 export const SalePaymentFormModal: React.FC<SalePaymentFormModalProps> = ({
   initial,
+  prefill,
   existingCustomers,
   onSave,
   onClose,
 }) => {
-  const [customerName, setCustomerName] = useState(initial?.customer_name ?? '');
-  const [poInvoice, setPoInvoice] = useState(initial?.po_invoice ?? '');
-  const [currency, setCurrency] = useState<SaleCurrency>(initial?.currency ?? 'USD');
-  const [totalAmount, setTotalAmount] = useState(initial ? String(initial.total_amount) : '');
-  const [depositAmount, setDepositAmount] = useState(initial ? String(initial.deposit_amount) : '0');
-  const [depositDate, setDepositDate] = useState(initial?.deposit_date ?? '');
-  const [paymentTerm, setPaymentTerm] = useState(initial?.payment_term ?? '30% TT / 70% BL');
-  const [dueDate, setDueDate] = useState(initial?.due_date ?? '');
-  const [paidDate, setPaidDate] = useState(initial?.paid_date ?? '');
-  const [status, setStatus] = useState<SalePaymentStatus>(initial?.status ?? 'unpaid');
-  const [note, setNote] = useState(initial?.note ?? '');
+  const src = initial ?? prefill;
+  const [customerName, setCustomerName] = useState(src?.customer_name ?? '');
+  const [poInvoice, setPoInvoice] = useState(src?.po_invoice ?? '');
+  const [currency, setCurrency] = useState<SaleCurrency>(src?.currency ?? 'USD');
+  const [totalAmount, setTotalAmount] = useState(
+    src?.total_amount !== undefined ? String(src.total_amount) : ''
+  );
+  const [depositAmount, setDepositAmount] = useState(
+    src?.deposit_amount !== undefined ? String(src.deposit_amount) : '0'
+  );
+  const [depositDate, setDepositDate] = useState(src?.deposit_date ?? '');
+  const [paymentTerm, setPaymentTerm] = useState(src?.payment_term ?? '30% TT / 70% BL');
+  const [dueDate, setDueDate] = useState(src?.due_date ?? '');
+  const [paidDate, setPaidDate] = useState(src?.paid_date ?? '');
+  const [status, setStatus] = useState<SalePaymentStatus>(src?.status ?? 'unpaid');
+  const [note, setNote] = useState(src?.note ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

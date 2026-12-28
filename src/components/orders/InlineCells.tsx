@@ -6,6 +6,7 @@ interface InlineTextCellProps {
   placeholder?: string;
   align?: 'left' | 'center' | 'right';
   className?: string;
+  toneClass?: string;
   inputClassName?: string;
   datalistId?: string;
   onCommit: (next: string) => Promise<void> | void;
@@ -20,6 +21,7 @@ export const InlineTextCell: React.FC<InlineTextCellProps> = ({
   placeholder = '—',
   align = 'left',
   className = '',
+  toneClass = '',
   inputClassName = '',
   datalistId,
   onCommit,
@@ -93,7 +95,9 @@ export const InlineTextCell: React.FC<InlineTextCellProps> = ({
         }
       }}
       title={value ? `${value} (Bấm để sửa trực tiếp)` : 'Bấm để nhập trực tiếp'}
-      className={`min-h-[24px] px-1.5 py-0.5 rounded border border-transparent hover:border-blue-300 hover:bg-blue-50/70 transition cursor-text ${alignCls} ${
+      className={`min-h-[24px] px-1.5 py-0.5 rounded border transition cursor-text ${
+        toneClass || 'border-transparent'
+      } hover:border-blue-400 hover:bg-blue-50/80 ${alignCls} ${
         saving ? 'opacity-60' : ''
       } ${className}`}
     >

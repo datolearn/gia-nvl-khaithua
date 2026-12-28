@@ -200,6 +200,251 @@ export function productionStatusBadgeClass(status: string): string {
 }
 
 // ============================================================================
+// Smart Conditional Formatting, Urgency Sorting, Cutoff Alerts & Prefill
+// ============================================================================
+
+export type CellToneKind = 'ok' | 'alert' | 'progress' | 'none';
+
+/**
+ * Classifies free-form material / production cell text into visual tones:
+ * - 'alert'    (red):   missing, delayed, waiting on cylinder/sample, hold
+ * - 'ok'       (green): done, OK, stock, 100%, approved, bought, booked
+ * - 'progress' (amber): running, partial %, date ETA, ordered
+ * - 'none':    blank, '-', 'N/A'
+ */
+export function getCellToneKind(raw: string | null | undefined): CellToneKind {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || trimmed === '-' || /^n\/?a$/i.test(trimmed)) return 'none';
+
+  const s = removeVietnameseTones(trimmed).toLowerCase().replace(/\s+/g, ' ');
+
+  // 1. Alert / blocked keywords take priority (e.g. "Chưa OK" or "Đợi trục" must be red)
+  if (
+    /\b(chua|thieu|ket|delay|tre|hold|loi|reject|huy|gap|urgent)\b/.test(s) ||
+    /\b(doi|cho)\s+(truc|mau|vai|manh|thung|quai|in|khach|bkg|booking|coc|duyet)\b/.test(s) ||
+    /^(doi|cho)\b/.test(s)
+  ) {
+    return 'alert';
+  }
+
+  // 2. Done / ready keywords
+  if (
+    /\b(ok|done|xong|stock|approved|pass|booked|loaded|shipped|co san|da ve|da duyet|da xong|da mua|da dong|da book|da xuat|du hang|du)\b/.test(
+      s
+    ) ||
+    /(^|\s)100%/.test(s)
+  ) {
+    return 'ok';
+  }
+
+  // 3. In-progress / ETA / percentage / active work
+  if (
+    /\b\d{1,2}\s*%/.test(s) ||
+    /\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b/.test(s) ||
+    /\b(dang|running|wip|order|da dat|ve|qc|kiem|lam|may|in|det|ep|dong)\b/.test(s)
+  ) {
+    return 'progress';
+  }
+
+  return 'none';
+}
+
+export function getCellToneClass(raw: string | null | undefined): string {
+  const kind = getCellToneKind(raw);
+  if (kind === 'ok') return 'bg-emerald-50/90 text-emerald-900 border-emerald-200/80 font-semibold';
+  if (kind === 'alert') return 'bg-rose-50 text-rose-800 border-rose-200 font-bold';
+  if (kind === 'progress') return 'bg-amber-50/80 text-amber-900 border-amber-200/70 font-medium';
+  return '';
+}
+
+const SCHEDULE_URGENCY_RANK: Record<OrderScheduleState, number> = {
+  delay: 0,
+  due_soon: 1,
+  on_time: 2,
+  unscheduled: 3,
+  shipped: 4,
+};
+
+/**
+ * Sorts production orders by urgency:
+ * Delay (most overdue first) -> Due soon (nearest first) -> On time (nearest ETD first)
+ * -> Unscheduled -> Shipped (bottom).
+ */
+export function compareOrdersByUrgency(
+  a: SaleOrder,
+  b: SaleOrder,
+  todayIso: string = todayIsoLocal()
+): number {
+  const sa = computeOrderSchedule(a, todayIso);
+  const sb = computeOrderSchedule(b, todayIso);
+
+  const rankDiff = SCHEDULE_URGENCY_RANK[sa.state] - SCHEDULE_URGENCY_RANK[sb.state];
+  if (rankDiff !== 0) return rankDiff;
+
+  if (sa.state === 'shipped') {
+    const da = a.factory_etd || a.crd_date || '';
+    const db = b.factory_etd || b.crd_date || '';
+    if (da !== db) return db.localeCompare(da);
+  } else if (sa.daysDelta !== null && sb.daysDelta !== null && sa.daysDelta !== sb.daysDelta) {
+    return sa.daysDelta - sb.daysDelta;
+  }
+
+  const custDiff = a.customer_name.localeCompare(b.customer_name, 'vi');
+  if (custDiff !== 0) return custDiff;
+  return a.sort_order - b.sort_order;
+}
+
+export type CutoffAlertLevel = 'overdue' | 'today' | 'soon' | 'ok';
+
+export interface ShipmentCutoffAlert {
+  kind: 'CY' | 'SI' | 'VGM';
+  raw: string;
+  dateIso: string;
+  daysDelta: number;
+  level: CutoffAlertLevel;
+}
+
+/**
+ * Extracts a date ISO string from free-form cutoff text like
+ * "12:00 28/3", "28/03/26 17:00", "2026-12-30", "10h 31/12".
+ */
+export function parseLooseDateForCutoff(
+  raw: string | null | undefined,
+  todayIso: string = todayIsoLocal()
+): string | null {
+  const s = (raw ?? '').trim();
+  if (!s || s === '-' || /^n\/?a$/i.test(s)) return null;
+
+  // 1. ISO YYYY-MM-DD anywhere in text
+  const iso = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (iso) {
+    const y = Number(iso[1]);
+    const m = Number(iso[2]);
+    const d = Number(iso[3]);
+    if (isValidYmd(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+  }
+
+  // 2. Full D/M/YYYY or D/M/YY anywhere in text
+  const dmy = s.match(/(?:^|[^\d:])(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})(?!\d)/);
+  if (dmy) {
+    const a = Number(dmy[1]);
+    const b = Number(dmy[2]);
+    const rawY = Number(dmy[3]);
+    const y = rawY < 100 ? 2000 + rawY : rawY;
+    if (b > 12 && a <= 12 && isValidYmd(y, a, b)) return `${y}-${pad2(a)}-${pad2(b)}`;
+    if (isValidYmd(y, b, a)) return `${y}-${pad2(b)}-${pad2(a)}`;
+    if (isValidYmd(y, a, b)) return `${y}-${pad2(a)}-${pad2(b)}`;
+  }
+
+  // 3. Short D/M or D-M (avoid matching times like 12:00)
+  const dm = s.match(/(?:^|[^\d/:.-])(\d{1,2})[/-](\d{1,2})(?![\d/:.-])/);
+  if (dm) {
+    const d = Number(dm[1]);
+    const m = Number(dm[2]);
+    const [ty, tm] = todayIso.split('-').map(Number);
+    let y = ty;
+    if (tm >= 11 && m <= 2) y = ty + 1;
+    else if (tm <= 2 && m >= 11) y = ty - 1;
+    if (isValidYmd(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+  }
+
+  return null;
+}
+
+export function evaluateCutoffDate(
+  raw: string | null | undefined,
+  isShipped: boolean,
+  todayIso: string = todayIsoLocal()
+): { dateIso: string; daysDelta: number; level: CutoffAlertLevel } | null {
+  if (isShipped) return null;
+  const dateIso = parseLooseDateForCutoff(raw, todayIso);
+  if (!dateIso) return null;
+  const daysDelta = diffDaysIso(todayIso, dateIso);
+  const level: CutoffAlertLevel =
+    daysDelta < 0 ? 'overdue' : daysDelta === 0 ? 'today' : daysDelta <= 3 ? 'soon' : 'ok';
+  return { dateIso, daysDelta, level };
+}
+
+export function computeShipmentCutoffAlerts(
+  shipment: Pick<SaleShipmentInput, 'cy_cutoff' | 'si_cutoff' | 'vgm_cutoff' | 'status'>,
+  todayIso: string = todayIsoLocal()
+): ShipmentCutoffAlert[] {
+  const shipped = isShippedStatus(shipment.status);
+  if (shipped) return [];
+
+  const entries: { kind: 'CY' | 'SI' | 'VGM'; raw: string }[] = [
+    { kind: 'CY', raw: shipment.cy_cutoff },
+    { kind: 'SI', raw: shipment.si_cutoff },
+    { kind: 'VGM', raw: shipment.vgm_cutoff },
+  ];
+
+  const alerts: ShipmentCutoffAlert[] = [];
+  for (const item of entries) {
+    const res = evaluateCutoffDate(item.raw, false, todayIso);
+    if (res && res.level !== 'ok') {
+      alerts.push({
+        kind: item.kind,
+        raw: item.raw,
+        dateIso: res.dateIso,
+        daysDelta: res.daysDelta,
+        level: res.level,
+      });
+    }
+  }
+  return alerts;
+}
+
+export function buildShipmentPrefillFromOrders(orders: SaleOrder[]): Partial<SaleShipmentInput> {
+  if (orders.length === 0) return {};
+  const customers = Array.from(new Set(orders.map((o) => o.customer_name.trim()).filter(Boolean)));
+  const pos = Array.from(new Set(orders.map((o) => o.po_number.trim()).filter(Boolean)));
+  const etds = orders
+    .map((o) => o.factory_etd)
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const crds = orders
+    .map((o) => o.crd_date)
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const totalQty = orders.reduce((acc, o) => acc + (o.qty ?? 0), 0);
+  const products = Array.from(new Set(orders.map((o) => o.product.trim()).filter(Boolean))).slice(0, 3);
+  const noteParts: string[] = [];
+  if (orders.length > 1) noteParts.push(`Gộp ${orders.length} PO`);
+  if (products.length > 0) noteParts.push(products.join(', '));
+  if (totalQty > 0) noteParts.push(`Tổng ${totalQty.toLocaleString('vi-VN')} pcs`);
+
+  return {
+    customer_name: customers.join(' / '),
+    po_so: pos.join(', '),
+    ctn_type: 'FCL',
+    etd: etds[0] ?? null,
+    crd_date: crds[0] ? formatShortDateVN(crds[0]) : '',
+    status: 'Đợi booking',
+    note: noteParts.join(' · '),
+  };
+}
+
+export function buildPaymentPrefillFromOrders(orders: SaleOrder[]): Partial<SalePaymentInput> {
+  if (orders.length === 0) return {};
+  const customers = Array.from(new Set(orders.map((o) => o.customer_name.trim()).filter(Boolean)));
+  const pos = Array.from(new Set(orders.map((o) => o.po_number.trim()).filter(Boolean)));
+  const totalQty = orders.reduce((acc, o) => acc + (o.qty ?? 0), 0);
+  const products = Array.from(new Set(orders.map((o) => o.product.trim()).filter(Boolean))).slice(0, 3);
+  const noteParts: string[] = [];
+  if (products.length > 0) noteParts.push(products.join(', '));
+  if (totalQty > 0) noteParts.push(`${totalQty.toLocaleString('vi-VN')} pcs`);
+
+  return {
+    customer_name: customers.join(' / '),
+    po_invoice: pos.join(', '),
+    currency: 'USD',
+    payment_term: '30% TT / 70% BL',
+    status: 'unpaid',
+    note: noteParts.join(' · '),
+  };
+}
+
+// ============================================================================
 // Excel Date & Value Normalization
 // ============================================================================
 
@@ -510,6 +755,7 @@ export function parseSaleOrdersWorkbook(buffer: ArrayBuffer): ParsedSaleWorkbook
       continue;
     }
 
+    const cArt = findCol(headers, ['artwork', 'cylinder', 'truc', 'duyet mau', 'mau']);
     const cWeav = findCol(headers, ['weaving', 'det']);
     const cPrint = findCol(headers, ['printing', 'in']);
     const cHeat = findCol(headers, ['heat seal', 'ep nhiet']);
@@ -548,6 +794,7 @@ export function parseSaleOrdersWorkbook(buffer: ArrayBuffer): ParsedSaleWorkbook
         po_number: poNumber,
         product,
         qty,
+        artwork_cylinder: cArt >= 0 ? formatExcelCellText(row[cArt]) : '',
         weaving_start: cWeav >= 0 ? formatExcelCellText(row[cWeav]) : '',
         printing_start: cPrint >= 0 ? formatExcelCellText(row[cPrint]) : '',
         heat_seal_start: cHeat >= 0 ? formatExcelCellText(row[cHeat]) : '',
@@ -586,6 +833,7 @@ const ORDER_EXPORT_HEADERS = [
   'PO / Order No',
   'Product',
   'Qty',
+  'Artwork / Cylinder',
   'Weaving Start',
   'Printing Start',
   'Heat Seal Start',
@@ -683,6 +931,7 @@ export function exportSaleOrdersWorkbook(
         o.po_number,
         o.product,
         o.qty ?? '',
+        o.artwork_cylinder ?? '',
         o.weaving_start,
         o.printing_start,
         o.heat_seal_start,
@@ -704,7 +953,7 @@ export function exportSaleOrdersWorkbook(
     }
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = [
-      { wch: 16 }, { wch: 18 }, { wch: 11 }, { wch: 12 }, { wch: 12 },
+      { wch: 16 }, { wch: 18 }, { wch: 11 }, { wch: 15 }, { wch: 12 }, { wch: 12 },
       { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 13 },
       { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 11 }, { wch: 13 },
       { wch: 13 }, { wch: 11 }, { wch: 15 }, { wch: 11 }, { wch: 24 },

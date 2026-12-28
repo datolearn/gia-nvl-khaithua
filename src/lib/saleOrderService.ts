@@ -47,6 +47,7 @@ export async function saveSaleOrder(
     po_number: input.po_number.trim(),
     product: input.product.trim(),
     qty: input.qty,
+    artwork_cylinder: (input.artwork_cylinder ?? '').trim(),
     weaving_start: input.weaving_start.trim(),
     printing_start: input.printing_start.trim(),
     heat_seal_start: input.heat_seal_start.trim(),

@@ -6,7 +6,18 @@ import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/l
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
 import * as XLSX from 'xlsx';
-import { computeOrderSchedule, computePaymentSummary, parseFlexibleDateToIso, parseSaleOrdersWorkbook } from '../src/lib/saleOrders';
+import {
+  buildPaymentPrefillFromOrders,
+  buildShipmentPrefillFromOrders,
+  compareOrdersByUrgency,
+  computeOrderSchedule,
+  computePaymentSummary,
+  computeShipmentCutoffAlerts,
+  getCellToneKind,
+  parseFlexibleDateToIso,
+  parseLooseDateForCutoff,
+  parseSaleOrdersWorkbook,
+} from '../src/lib/saleOrders';
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
@@ -14,7 +25,7 @@ import { buildSearchText, formatPct } from '../src/lib/text';
 import {
   cylinderAlerts, cylinderMessage, designFileType, filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
 } from '../src/lib/cylinder';
-import type { CylinderOrder, PriceItem } from '../src/types';
+import type { CylinderOrder, PriceItem, SaleOrder } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
   const base: PriceItem = {
@@ -329,6 +340,100 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(parsed.shipments.length, 1);
     assert.equal(parsed.shipments[0].booking_no, 'YMJAE491313681');
     assert.equal(parsed.shipments[0].etd, '2026-03-28');
+  },
+
+  'sale order smart cell tones, urgency sorting, cutoff alerts, and multi-PO prefill'() {
+    // Conditional formatting tones (alert takes precedence over ok!)
+    assert.equal(getCellToneKind('OK'), 'ok');
+    assert.equal(getCellToneKind('Đã về đủ'), 'ok');
+    assert.equal(getCellToneKind('100%'), 'ok');
+    assert.equal(getCellToneKind('Chưa OK'), 'alert');
+    assert.equal(getCellToneKind('Đợi trục'), 'alert');
+    assert.equal(getCellToneKind('Thiếu thùng'), 'alert');
+    assert.equal(getCellToneKind('20/4 về'), 'progress');
+    assert.equal(getCellToneKind('65%'), 'progress');
+    assert.equal(getCellToneKind('-'), 'none');
+
+    // Urgency sorting: delay (most overdue first) -> due_soon -> on_time -> shipped
+    const makeOrder = (over: Partial<SaleOrder>): SaleOrder => ({
+      id: 'o',
+      owner_id: 'u',
+      customer_name: 'TRANSCO',
+      po_number: 'PO-1',
+      product: 'Túi PP',
+      qty: 10000,
+      artwork_cylinder: '',
+      weaving_start: '',
+      printing_start: '',
+      heat_seal_start: '',
+      sewing_start: '',
+      subcontract_return: '',
+      label_order: '',
+      other_item_order: '',
+      carton_order: '',
+      packing_status: '',
+      ship_booking: '',
+      crd_date: null,
+      request_fty_etd: null,
+      inspection_date: '',
+      factory_etd: null,
+      production_status: '',
+      note: '',
+      sort_order: 1,
+      created_at: '',
+      updated_at: '',
+      ...over,
+    });
+
+    const list = [
+      makeOrder({ id: 'shipped', po_number: 'PO-SHIP', production_status: 'Shipped', factory_etd: '2026-12-10' }),
+      makeOrder({ id: 'ontime', po_number: 'PO-OK', production_status: 'Weaving', factory_etd: '2027-01-20' }),
+      makeOrder({ id: 'soon', po_number: 'PO-SOON', production_status: 'Packing', factory_etd: '2026-12-30' }),
+      makeOrder({ id: 'delay2', po_number: 'PO-D2', production_status: 'Printing', factory_etd: '2026-12-25' }),
+      makeOrder({ id: 'delay10', po_number: 'PO-D10', production_status: 'Sewing', factory_etd: '2026-12-18' }),
+    ];
+    list.sort((a, b) => compareOrdersByUrgency(a, b, '2026-12-28'));
+    assert.deepEqual(
+      list.map((x) => x.id),
+      ['delay10', 'delay2', 'soon', 'ontime', 'shipped']
+    );
+
+    // Loose cutoff date parsing (with times and Dec->Jan rollover) & urgent alerts
+    assert.equal(parseLooseDateForCutoff('12:00 30/12', '2026-12-28'), '2026-12-30');
+    assert.equal(parseLooseDateForCutoff('17h 02/01', '2026-12-28'), '2027-01-02');
+    const alerts = computeShipmentCutoffAlerts(
+      { cy_cutoff: '12:00 28/12', si_cutoff: '10:00 30/12', vgm_cutoff: '10:00 10/01', status: 'Đang đóng' },
+      '2026-12-28'
+    );
+    assert.equal(alerts.length, 2);
+    assert.equal(alerts[0].kind, 'CY');
+    assert.equal(alerts[0].level, 'today');
+    assert.equal(alerts[1].kind, 'SI');
+    assert.equal(alerts[1].level, 'soon');
+    // Shipped containers never trigger cutoff alerts
+    assert.equal(
+      computeShipmentCutoffAlerts(
+        { cy_cutoff: '12:00 28/12', si_cutoff: '', vgm_cutoff: '', status: 'Đã xuất' },
+        '2026-12-28'
+      ).length,
+      0
+    );
+
+    // Multi-PO grouping into Shipment & Payment prefill
+    const shipPrefill = buildShipmentPrefillFromOrders([
+      makeOrder({ customer_name: 'KODIAK', po_number: 'PO-A', product: 'Bag A', qty: 20000, factory_etd: '2027-01-15', crd_date: '2027-01-10' }),
+      makeOrder({ customer_name: 'KODIAK', po_number: 'PO-B', product: 'Bag B', qty: 30000, factory_etd: '2027-01-12', crd_date: '2027-01-08' }),
+    ]);
+    assert.equal(shipPrefill.customer_name, 'KODIAK');
+    assert.equal(shipPrefill.po_so, 'PO-A, PO-B');
+    assert.equal(shipPrefill.etd, '2027-01-12');
+    assert.equal(shipPrefill.crd_date, '08/01/27');
+
+    const payPrefill = buildPaymentPrefillFromOrders([
+      makeOrder({ customer_name: 'KODIAK', po_number: 'PO-A', qty: 20000 }),
+    ]);
+    assert.equal(payPrefill.customer_name, 'KODIAK');
+    assert.equal(payPrefill.po_invoice, 'PO-A');
   },
 };
 

@@ -201,6 +201,7 @@ export interface SaleOrderInput {
   po_number: string;
   product: string;
   qty: number | null;
+  artwork_cylinder?: string;
   weaving_start: string;
   printing_start: string;
   heat_seal_start: string;
@@ -223,6 +224,7 @@ export interface SaleOrderInput {
 export interface SaleOrder extends SaleOrderInput {
   id: string;
   owner_id: string;
+  artwork_cylinder: string;
   sort_order: number;
   created_at: string;
   updated_at: string;
