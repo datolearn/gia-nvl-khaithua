@@ -3,11 +3,11 @@
 ## Lệnh nhanh
 Người dùng không biết code. Trả lời bằng tiếng Việt dễ hiểu, thuật ngữ thì kèm giải thích ngắn. Lệnh có thể gõ không dấu, viết hoa hay thường.
 
-**`việc`**: đọc code mới nhất của mảng thuộc chat này, liệt kê tối đa 5 việc còn thiếu, đánh số, mỗi việc 1-2 dòng: người dùng app sẽ thấy gì khác. Bỏ danh sách cũ. Cuối cùng ghi: Gõ "làm 1" để bắt đầu.
+**`việc`**: đọc code mới nhất của mảng thuộc chat này, liệt kê tối đa 5 việc còn thiếu, đánh số, mỗi việc 1-2 dòng: người dùng app sẽ thấy gì khác, kèm **gợi ý Model + mức suy nghĩ** phù hợp (theo mục 6). Bỏ danh sách cũ. Cuối cùng ghi: Gõ "làm 1" để bắt đầu.
 
-**`làm <số>`**: nêu kế hoạch ngắn bằng lời dễ hiểu (sửa gì, ảnh hưởng gì, cách kiểm tra). Chưa sửa code. Cuối cùng ghi: Gõ "ok" để mình làm.
+**`làm <số>`**: nêu kế hoạch ngắn bằng lời dễ hiểu (sửa gì, ảnh hưởng gì, cách kiểm tra) và ghi 1 dòng **gợi ý Model + mức suy nghĩ** nên chuyển sang trước khi gõ `ok` (theo mục 6). Chưa sửa code. Cuối cùng ghi: Gõ "ok" để mình làm.
 
-**`ok`** (chỉ tính cho kế hoạch vừa nêu ngay trước đó): sửa code, chạy kiểm tra có sẵn của dự án, rồi báo ĐẠT hoặc CHƯA ĐẠT và chỉ cách bấm thử từng bước. Cập nhật docs/TIEN_DO.md. Không push, không phát hành bản mới. Muốn phát hành thì người dùng phải gõ riêng "phát hành", và phải nêu số phiên bản, thay đổi chính rồi chờ xác nhận lần nữa.
+**`ok`** (chỉ tính cho kế hoạch vừa nêu ngay trước đó): sửa code, chạy kiểm tra có sẵn của dự án, rồi báo ĐẠT hoặc CHƯA ĐẠT, chỉ cách bấm thử từng bước và nhắc ngắn nếu có thể hạ model cho việc nhẹ kế tiếp (như `soát`). Cập nhật docs/TIEN_DO.md. Không push, không phát hành bản mới. Muốn phát hành thì người dùng phải gõ riêng "phát hành", và phải nêu số phiên bản, thay đổi chính rồi chờ xác nhận lần nữa.
 
 **`soát`**: tạo MỘT khối ```text để người dùng sao chép nhờ Claude soát lại, tối đa 30 dòng: việc vừa làm, file đã sửa, đoạn code quan trọng, điều còn lo ngại. Phía trên ghi dòng "DÁN VÀO: ...". Nếu là GIA NVL thì Project PRICEBASE, việc mới tên `Soát - <việc>`; dự án khác thì một chat mới trên Claude, ngoài Project. Không đưa mật khẩu, khóa bí mật hay giá nội bộ vào khối này.
 
@@ -58,3 +58,17 @@ Nếu dự án chưa có Git: khi gặp lệnh `ok` lần đầu, nhắc ngườ
 - **Không để hai agent (Antigravity / Claude Code) sửa repo cùng lúc.**
 - **Đầu buổi:** đọc `docs/TIEN_DO.md` để nắm tình trạng hiện tại. Các file kế hoạch hoặc bàn giao cũ trong `docs/` (nếu có) chỉ để tham khảo; tình trạng hiện tại xem ở `docs/TIEN_DO.md`.
 - **Cuối buổi:** chat nào làm xong việc thì chat đó tự cập nhật `docs/TIEN_DO.md` theo kết quả test thật (**tối đa 40 dòng**).
+
+## 6. Chọn Model & mức suy nghĩ trên Antigravity (tối ưu quota)
+*Giải thích nhanh: **Quota** là hạn mức sử dụng AI trong gói; **mức suy nghĩ (thinking effort: Low / Medium / High / Extra)** càng cao thì AI nghĩ càng kỹ nhưng tốn quota hơn; **Orchestrator** là chế độ tự ghép 2 model (model mạnh lập kế hoạch, model nhanh tự sửa file & chạy test).*
+
+| Loại việc | Model & mức suy nghĩ nên chọn | Khi nào dùng |
+|---|---|---|
+| Hỏi tiến độ (`0. Tổng quan`), cập nhật `TIEN_DO.md`/`AGENTS.md`, lệnh `soát`, hỏi đáp nhanh | **Gemini Helium (`Low` / `Medium`)** | Việc nhẹ, không cần suy luận sâu — tiết kiệm quota nhất |
+| Lệnh `việc`, sửa nhỏ 1–2 file, chỉnh câu chữ/màu UI, chạy test & lưu commit Git | **Gemini Helium (`Medium` / `High`)** | Nhanh, gọn, đủ chuẩn cho tác vụ rõ ràng |
+| Code tính năng vừa, sửa nhiều file, tối ưu UI/UX cả màn hình, chạy `ok` | **Orchestrator** *(Neon + Helium)* | **Khuyên dùng mặc định khi code:** giữ chất lượng cao mà ít tốn quota hơn chạy model lớn suốt phiên |
+| Thiết kế kiến trúc/DB/RLS (vd: khởi tạo `5. Thu mua & Kho`), sửa công thức giá/parser Excel khó | **Gemini Neon (`High`)** *(hoặc **Carbon `High`**)* | Việc quan trọng dễ sai dây chuyền — suy nghĩ kỹ từ đầu để khỏi sửa đi sửa lại |
+| Lỗi cực khó (sửa 2 lần vẫn chưa hết, lỗi đồng bộ/dữ liệu phức tạp) | **Gemini Neon (`Extra`)** | Chỉ bật khi thật sự bí; xong bước khó nhớ hạ về **Orchestrator** hoặc **Helium** ngay |
+
+- **Quy tắc tự nhắc đổi model:** Ở mọi chat, mỗi khi liệt kê task (`việc`), đề xuất việc tiếp theo (kể cả ở `0. Tổng quan`), lập kế hoạch (`làm <số>`) hoặc hoàn tất bước nặng (`ok`), agent **luôn ghi kèm 1 dòng ngắn "Gợi ý model: ..."** theo bảng trên để người dùng chủ động nâng/hạ model cho tiết kiệm quota.
+- **Mẹo tiết kiệm quota:** (1) Có thể đổi model ngay trong cùng chat (ví dụ: chốt thiết kế bằng `Neon High`, xong chuyển sang `Orchestrator` để gõ `ok`); (2) Chat quá dài sẽ tốn nhiều quota mỗi lượt, nên dùng `/compact` hoặc mở chat mới sau khi đã lưu kết quả vào `docs/TIEN_DO.md`; (3) Nếu dùng gói Free/Plus chưa có `Neon`/`Orchestrator`, dùng **Gemini Helium** và chỉ tăng mức suy nghĩ (`Low → Medium → High → Extra`) theo độ khó của việc.
