@@ -15,7 +15,7 @@ Nếu dự án chưa có Git: khi gặp lệnh `ok` lần đầu, nhắc ngườ
 
 ## 1. Dự án & Công nghệ
 - **Dự án:** `gia-nvl-khaithua` (KHO GIÁ NGUYÊN LIỆU — Công ty TNHH Khải Thừa Việt Nam), ứng dụng Windows (`.exe`, auto-update qua Supabase Storage `app-releases`).
-- **Mục đích & Phạm vi:** Lưu trữ và phát hành bảng giá các mục hiện có (NVL & gia công, tính giá, kho tài liệu giá gốc, cache offline), kèm **Đặt trục in** và Quản trị Admin (upload Excel, diff, rollback, user), giúp sale cập nhật giá, tra giá và tính giá mà không phải lọc bảng Excel. **Đơn hàng Sale** và **Booking APAL** không thuộc phạm vi phát triển thêm (đã chốt giữ nguyên 2 tab hiện có — Booking APAL gắn link Google Form).
+- **Mục đích & Phạm vi:** Lưu trữ và phát hành bảng giá các mục hiện có (NVL & gia công, tính giá, kho tài liệu giá gốc, cache offline), kèm **Đặt trục in**, **Thu mua & Kho** (tam giác Sale gửi yêu cầu mua – Thu mua đặt hàng với giá gia công/NCC – Kho kiểm & xác nhận nhập hàng; tách giao diện và dữ liệu theo vai trò để mỗi bên chỉ thấy đầu việc của mình) và Quản trị Admin (upload Excel, diff, rollback, user), giúp sale cập nhật giá, tra giá và tính giá mà không phải lọc bảng Excel. **Đơn hàng Sale** và **Booking APAL** không thuộc phạm vi phát triển thêm (đã chốt giữ nguyên 2 tab hiện có — Booking APAL gắn link Google Form).
 - **Công nghệ:** Tauri v2 (Rust), React/TypeScript, Vite 6, Tailwind CSS v4, Supabase (Auth/Postgres/Storage/Edge Functions), `xlsx`, `mammoth`, `recharts`.
 
 ## 2. Lệnh chạy, test & build (từ `package.json`)
@@ -43,7 +43,7 @@ Nếu dự án chưa có Git: khi gặp lệnh `ok` lần đầu, nhắc ngườ
 - Sửa code xong **phải chạy `npm run test:logic` và `npm run build`** (kèm lệnh kiểm tra phù hợp khác nếu cần) và báo **kết quả thật** (ĐẠT / CHƯA ĐẠT).
 - **Hỏi trước** khi đổi database/migrations, biến môi trường, `git push` hoặc deploy; riêng **phát hành bản mới** chỉ làm khi người dùng gõ riêng `phát hành`, sau đó nêu số phiên bản, thay đổi chính và chờ xác nhận lần nữa.
 - **Không ghi mật khẩu, API key hay đơn giá cố định vào code** (đơn giá carton lưu ở `app_settings` trên Supabase).
-- **Không phát triển thêm tính năng ngoài phạm vi** (chỉ làm trong phạm vi lưu trữ/phát hành/tra cứu/tính giá bảng giá, kho tài liệu giá gốc và Đặt trục in; không mở rộng Đơn hàng Sale hay Booking APAL).
+- **Không phát triển thêm tính năng ngoài phạm vi** (chỉ làm trong phạm vi lưu trữ/phát hành/tra cứu/tính giá bảng giá, kho tài liệu giá gốc, Đặt trục in và Thu mua & Kho; không mở rộng Đơn hàng Sale hay Booking APAL).
 - Nếu gặp **lỗi lặp lại**, thêm test vào `scripts/test-logic.ts` để chặn tái diễn.
 
 ## 5. Quy trình phiên làm việc
@@ -54,6 +54,7 @@ Nếu dự án chưa có Git: khi gặp lệnh `ok` lần đầu, nhắc ngườ
   - `2. Nhập Excel & phát hành giá`
   - `3. Đặt trục in`
   - `4. Sửa lỗi & ra bản mới`
+  - `5. Thu mua & Kho` (tam giác Sale – Thu mua – Kho; tách giao diện & phân quyền dữ liệu theo từng phòng ban)
 - **Không để hai agent (Antigravity / Claude Code) sửa repo cùng lúc.**
 - **Đầu buổi:** đọc `docs/TIEN_DO.md` để nắm tình trạng hiện tại. Các file kế hoạch hoặc bàn giao cũ trong `docs/` (nếu có) chỉ để tham khảo; tình trạng hiện tại xem ở `docs/TIEN_DO.md`.
 - **Cuối buổi:** chat nào làm xong việc thì chat đó tự cập nhật `docs/TIEN_DO.md` theo kết quả test thật (**tối đa 40 dòng**).
