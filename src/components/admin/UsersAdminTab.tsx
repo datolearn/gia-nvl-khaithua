@@ -13,6 +13,14 @@ import {
 import type { Profile, UserRole } from '@/types';
 import { invokeAdminUsers } from '@/lib/dataService';
 import { displayLoginId } from '@/lib/text';
+import { ROLE_OPTIONS, roleLabel } from '@/lib/roles';
+
+const ROLE_BADGE: Record<UserRole, string> = {
+  admin: 'bg-indigo-100 text-indigo-800',
+  staff: 'bg-slate-100 text-slate-700',
+  procurement: 'bg-amber-100 text-amber-800',
+  warehouse: 'bg-emerald-100 text-emerald-800',
+};
 
 interface UsersAdminTabProps {
   currentUserId: string;
@@ -110,13 +118,36 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
     }
   };
 
+  const handleChangeRole = async (u: Profile, next: UserRole) => {
+    if (next === u.role) return;
+    const label = displayLoginId(u.email, u.username);
+    if (!confirm(`Đổi vai trò của ${label} từ ${roleLabel(u.role)} sang ${roleLabel(next)}?\nQuyền xem dữ liệu của tài khoản này sẽ đổi theo ở lần đồng bộ kế tiếp.`)) {
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    try {
+      await invokeAdminUsers({
+        action: 'update',
+        user_id: u.id,
+        full_name: u.full_name,
+        department: u.department,
+        role: next,
+      });
+      setSuccess(`Đã đổi ${label} sang vai trò ${roleLabel(next)}.`);
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Đổi vai trò thất bại');
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-6xl">
       {/* Create User Card */}
       <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
           <UserPlus className="w-5 h-5 text-blue-700" />
-          Cấp tài khoản mới cho Nhân viên / Admin
+          Cấp tài khoản mới (Sale / Thu mua / Kho / Admin)
         </h3>
 
         {error && (
@@ -170,8 +201,11 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
             onChange={(e) => setRole(e.target.value as UserRole)}
             className="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white font-medium"
           >
-            <option value="staff">Nhân viên (Chỉ xem)</option>
-            <option value="admin">Admin (Toàn quyền)</option>
+            {ROLE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -226,15 +260,14 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
                       </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">{u.department || '—'}</td>
                       <td className="px-4 py-2.5 text-center">
-                        {u.role === 'admin' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
-                            <Shield className="w-3 h-3" /> Admin
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
-                            Nhân viên
-                          </span>
-                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                            ROLE_BADGE[u.role] ?? ROLE_BADGE.staff
+                          }`}
+                        >
+                          {u.role === 'admin' && <Shield className="w-3 h-3" />}
+                          {roleLabel(u.role)}
+                        </span>
                       </td>
                       <td className="px-4 py-2.5 text-center">
                         {u.is_active ? (
@@ -249,6 +282,21 @@ export const UsersAdminTab: React.FC<UsersAdminTabProps> = ({ currentUserId }) =
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          {!isSelf && (
+                            <select
+                              value={u.role}
+                              onChange={(e) => handleChangeRole(u, e.target.value as UserRole)}
+                              aria-label="Đổi vai trò"
+                              title="Đổi vai trò"
+                              className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-medium cursor-pointer"
+                            >
+                              {ROLE_OPTIONS.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {roleLabel(o.value)}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           <button
                             onClick={() => handleResetPassword(u)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"

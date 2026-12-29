@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'staff';
+export type UserRole = 'admin' | 'staff' | 'procurement' | 'warehouse';
 
 export interface Profile {
   id: string;
@@ -281,4 +281,115 @@ export interface SalePayment extends SalePaymentInput {
   sort_order: number;
   created_at: string;
   updated_at: string;
+}
+
+// ============================================================================
+// Procurement & Warehouse (Thu mua & Kho)
+// ============================================================================
+
+export type PurchaseStatus =
+  | 'processing'
+  | 'ordered'
+  | 'partial'
+  | 'completed'
+  | 'closed_short'
+  | 'cancelled';
+
+export type PurchaseCurrency = 'VND' | 'USD' | 'CNY' | 'EUR';
+
+export interface PurchaseSaleOption {
+  id: string;
+  full_name: string;
+  username: string | null;
+  department: string;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  order_no: number;
+  title: string;
+  sale_user_id: string | null;
+  sale_name: string;
+  sale_department: string;
+  customer_name: string;
+  po_number: string;
+  needed_by: string | null;
+  expected_delivery_date: string | null;
+  status: PurchaseStatus;
+  status_at: string;
+  note: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PurchaseOrderItem {
+  id: string;
+  order_id: string;
+  sort_order: number;
+  item_name: string;
+  spec: string;
+  unit: string;
+  qty_ordered: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PurchaseOrderAttachment {
+  id: string;
+  order_id: string;
+  file_path: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface PurchaseOrderCost {
+  order_id: string;
+  supplier_name: string;
+  supplier_po: string;
+  currency: PurchaseCurrency;
+  internal_note: string;
+  quote_file_path: string | null;
+  quote_file_name: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface PurchaseItemCost {
+  item_id: string;
+  order_id: string;
+  unit_price: number | null;
+  currency: PurchaseCurrency;
+  supplier_name: string;
+  price_note: string;
+  updated_at: string;
+}
+
+export interface PurchaseReceipt {
+  id: string;
+  order_id: string;
+  item_id: string;
+  received_date: string;
+  qty_good: number;
+  qty_defect: number;
+  note: string;
+  photo_path: string | null;
+  photo_name: string;
+  received_by: string;
+  received_by_name: string;
+  created_at: string;
+}
+
+export interface PurchaseOrderBundle {
+  order: PurchaseOrder;
+  items: PurchaseOrderItem[];
+  attachments: PurchaseOrderAttachment[];
+  receipts: PurchaseReceipt[];
+  /** Present only for Procurement and Admin (locked by Supabase RLS) */
+  orderCost: PurchaseOrderCost | null;
+  itemCostsByItemId: Record<string, PurchaseItemCost>;
 }

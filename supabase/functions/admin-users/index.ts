@@ -8,6 +8,12 @@ const corsHeaders = {
 };
 
 const INTERNAL_DOMAIN = "khaithua.vn";
+const ALLOWED_ROLES = new Set(["admin", "staff", "procurement", "warehouse"]);
+
+function normalizeRole(rawRole: unknown): string {
+  const role = String(rawRole ?? "staff").trim().toLowerCase();
+  return ALLOWED_ROLES.has(role) ? role : "staff";
+}
 
 function normalizeIdentifier(rawInput: string): { email: string; username: string } {
   const trimmed = rawInput.trim();
@@ -111,7 +117,7 @@ Deno.serve(async (req: Request) => {
       const password = String(payload.password ?? "");
       const full_name = String(payload.full_name ?? "").trim();
       const department = String(payload.department ?? "").trim();
-      const role = payload.role === "admin" ? "admin" : "staff";
+      const role = normalizeRole(payload.role);
 
       if (!rawId || rawId.length < 2) {
         return jsonResponse({ error: "ID đăng nhập phải từ 2 ký tự trở lên" }, 400);
@@ -182,7 +188,7 @@ Deno.serve(async (req: Request) => {
       const targetId = String(payload.user_id ?? "");
       const full_name = String(payload.full_name ?? "").trim();
       const department = String(payload.department ?? "").trim();
-      const role = payload.role === "admin" ? "admin" : "staff";
+      const role = normalizeRole(payload.role);
 
       if (!targetId) return jsonResponse({ error: "Thiếu user_id" }, 400);
       if (targetId === callerProfile.id && role !== "admin") {

@@ -18,6 +18,7 @@ import {
   Cylinder,
   ClipboardList,
   Ship,
+  PackageCheck,
 } from 'lucide-react';
 import packageJson from '../package.json';
 import type {
@@ -57,6 +58,8 @@ import { SaleOrdersView } from '@/components/orders/SaleOrdersView';
 import { ApalBookingView } from '@/components/ApalBookingView';
 import { useSaleOrders } from '@/lib/useSaleOrders';
 import { computeOrderSchedule } from '@/lib/saleOrders';
+import { PurchaseWorkspace } from '@/components/purchase/PurchaseWorkspace';
+import { canUsePrices, defaultTab, roleLabel, visibleTabs, type MainTab } from '@/lib/roles';
 import { PriceHistoryModal } from '@/components/PriceHistoryModal';
 import {
   AboutAuthorModal,
@@ -72,8 +75,6 @@ const APP_VERSION = `v${packageJson.version}`;
 const AUTO_SYNC_MS = 10 * 60 * 1000;
 /** Offline data older than this is flagged before anyone quotes from it */
 const STALE_AFTER_DAYS = 3;
-
-type MainTab = 'lookup' | 'documents' | 'orders' | 'apal' | 'cylinder' | 'admin';
 
 export const App: React.FC = () => {
   const [booting, setBooting] = useState(true);
@@ -150,13 +151,21 @@ export const App: React.FC = () => {
   const cylinderRole = cylinder.role;
   const cylinderWaiting = cylinderRole === 'buyer' ? cylinder.orders.filter((o) => o.status === 'new').length : 0;
 
-  const saleOrders = useSaleOrders(profile?.id ?? null);
+  const hasPrices = profile ? canUsePrices(profile.role) : false;
+  // Thu mua & Kho never load Sale data
+  const saleOrders = useSaleOrders(profile && hasPrices ? profile.id : null);
   const saleDelayCount = saleOrders.orders.filter((o) => computeOrderSchedule(o).state === 'delay').length;
 
-  // Losing access while the tab is open must not leave an empty page
+  // Each role only sees its own tabs; a tab it may no longer use falls back to its home tab
+  const allowedTabs: MainTab[] = profile ? visibleTabs(profile.role, Boolean(cylinderRole)) : [];
+  const tab: MainTab = profile
+    ? allowedTabs.includes(activeTab)
+      ? activeTab
+      : defaultTab(profile.role, Boolean(cylinderRole))
+    : activeTab;
   useEffect(() => {
-    if (!cylinderRole) setActiveTab((tab) => (tab === 'cylinder' ? 'lookup' : tab));
-  }, [cylinderRole]);
+    if (tab !== activeTab) setActiveTab(tab);
+  }, [tab, activeTab]);
 
   const applySnapshot = useCallback((snap: {
     profile: Profile;
@@ -222,6 +231,20 @@ export const App: React.FC = () => {
         }
         setProfile(prof);
         setAuthError(null);
+
+        // Thu mua & Kho must not download or keep any Sale price data on this machine
+        if (!canUsePrices(prof.role)) {
+          await clearOfflineSnapshot();
+          setCategories([]);
+          setVersions([]);
+          setItemsByVersion({});
+          setNotesByVersion({});
+          setDocuments([]);
+          setCartonRates(null);
+          setLastSyncedAt(null);
+          setIsOffline(false);
+          return;
+        }
 
         // 2. Fetch catalog metadata
         const prevSig = getVersionSignature(categoriesRef.current);
@@ -419,16 +442,13 @@ export const App: React.FC = () => {
     };
   }, [syncAllOnline]);
 
-  // Ergonomic desktop shortcuts: Alt+1..6 to switch main tabs
+  // Ergonomic desktop shortcuts: Alt+number to switch main tabs
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!e.altKey || !profile) return;
-      if (e.key === '1') setActiveTab('lookup');
-      else if (e.key === '2') setActiveTab('documents');
-      else if (e.key === '3') setActiveTab('orders');
-      else if (e.key === '4') setActiveTab('apal');
-      else if (e.key === '5' && cylinderRole) setActiveTab('cylinder');
-      else if (e.key === '6' && profile.role === 'admin') setActiveTab('admin');
+      const order = visibleTabs(profile.role, Boolean(cylinderRole));
+      const index = Number(e.key) - 1;
+      if (Number.isInteger(index) && index >= 0 && index < order.length) setActiveTab(order[index]);
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
@@ -624,11 +644,13 @@ export const App: React.FC = () => {
             aria-label="Điều hướng chính"
             className="flex items-center gap-0.5 p-1 rounded-xl bg-white/[0.06] border border-white/10 whitespace-nowrap overflow-x-auto no-scrollbar min-w-0"
           >
+            {hasPrices && (
+            <>
             <button
               type="button"
               onClick={() => setActiveTab('lookup')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                activeTab === 'lookup'
+                tab === 'lookup'
                   ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                   : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
@@ -641,7 +663,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('documents')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                activeTab === 'documents'
+                tab === 'documents'
                   ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                   : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
@@ -650,7 +672,7 @@ export const App: React.FC = () => {
               Tài liệu gốc
               <span
                 className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold leading-none font-mono ${
-                  activeTab === 'documents'
+                  tab === 'documents'
                     ? 'bg-white/25 text-white'
                     : 'bg-white/12 text-blue-100'
                 }`}
@@ -663,7 +685,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('orders')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                activeTab === 'orders'
+                tab === 'orders'
                   ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                   : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
@@ -685,7 +707,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={() => setActiveTab('apal')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                activeTab === 'apal'
+                tab === 'apal'
                   ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                   : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
@@ -694,13 +716,15 @@ export const App: React.FC = () => {
               <Ship className="w-4 h-4 shrink-0" />
               Booking APAL
             </button>
+            </>
+            )}
 
             {cylinderRole && (
               <button
                 type="button"
                 onClick={() => setActiveTab('cylinder')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                  activeTab === 'cylinder'
+                  tab === 'cylinder'
                     ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                     : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
@@ -718,12 +742,38 @@ export const App: React.FC = () => {
               </button>
             )}
 
+            {allowedTabs.includes('purchase') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('purchase')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
+                  tab === 'purchase'
+                    ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                    : 'text-slate-200/90 hover:text-white hover:bg-white/10'
+                }`}
+                title={
+                  profile.role === 'staff'
+                    ? 'Theo dõi tiến độ các đơn thu mua gắn tên bạn'
+                    : 'Thu mua & Kho — đơn mua và hàng về'
+                }
+              >
+                <PackageCheck className="w-4 h-4 shrink-0" />
+                {profile.role === 'staff'
+                  ? 'Theo dõi thu mua'
+                  : profile.role === 'procurement'
+                    ? 'Thu mua'
+                    : profile.role === 'warehouse'
+                      ? 'Kho'
+                      : 'Thu mua & Kho'}
+              </button>
+            )}
+
             {profile.role === 'admin' && (
               <button
                 type="button"
                 onClick={() => setActiveTab('admin')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
-                  activeTab === 'admin'
+                  tab === 'admin'
                     ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
                     : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
@@ -769,7 +819,7 @@ export const App: React.FC = () => {
                 <span className="max-w-[140px] truncate">{profile.full_name || profile.email}</span>
               </div>
               <div className="text-[11px] text-blue-200/80">
-                {profile.role === 'admin' ? 'Quản trị viên' : profile.department || 'Nhân viên'}
+                {profile.role === 'admin' ? 'Quản trị viên' : profile.department || roleLabel(profile.role)}
               </div>
             </div>
             <button
@@ -797,7 +847,7 @@ export const App: React.FC = () => {
 
       {/* Active Workspace View */}
       <main className="flex-1 min-h-0 overflow-hidden">
-        {activeTab === 'lookup' && (
+        {tab === 'lookup' && (
           <LookupView
             categories={categories}
             versions={versions}
@@ -812,9 +862,9 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'documents' && <DocumentVaultView documents={documents} isOffline={isOffline} />}
+        {tab === 'documents' && <DocumentVaultView documents={documents} isOffline={isOffline} />}
 
-        {activeTab === 'orders' && (
+        {tab === 'orders' && (
           <SaleOrdersView
             userId={profile.id}
             ownerLabel={profile.full_name || profile.username || profile.email}
@@ -831,11 +881,11 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'apal' && (
+        {tab === 'apal' && (
           <ApalBookingView isOffline={isOffline} onToast={showToast} />
         )}
 
-        {activeTab === 'cylinder' && cylinderRole && (
+        {tab === 'cylinder' && cylinderRole && (
           <CylinderView
             role={cylinderRole}
             userId={profile.id}
@@ -848,7 +898,9 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'admin' && profile.role === 'admin' && (
+        {tab === 'purchase' && <PurchaseWorkspace profile={profile} onToast={showToast} />}
+
+        {tab === 'admin' && profile.role === 'admin' && (
           <AdminView
             categories={categories}
             versions={versions}
@@ -892,17 +944,21 @@ export const App: React.FC = () => {
               </span>
             ) : (
               <span className="truncate">
-                Đã lưu offline (30 ngày)
+                {hasPrices ? 'Đã lưu offline (30 ngày)' : 'Làm việc trực tuyến'}
                 {lastSyncedAt
                   ? ` · Đồng bộ lúc ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
                   : ''}
               </span>
             )}
           </span>
-          <span className="hidden md:inline text-white/20">|</span>
-          <span className="hidden md:inline text-slate-400 font-mono">
-            {totalCachedRows.toLocaleString('vi-VN')} dòng giá sẵn sàng
-          </span>
+          {hasPrices && (
+            <>
+              <span className="hidden md:inline text-white/20">|</span>
+              <span className="hidden md:inline text-slate-400 font-mono">
+                {totalCachedRows.toLocaleString('vi-VN')} dòng giá sẵn sàng
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -914,7 +970,7 @@ export const App: React.FC = () => {
               <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Esc</kbd> Đóng
             </span>
             <span>
-              <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Alt+1–6</kbd> Đổi tab
+              <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Alt+số</kbd> Đổi tab
             </span>
           </span>
           <button

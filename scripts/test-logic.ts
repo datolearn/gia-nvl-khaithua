@@ -8,6 +8,21 @@ import { calculateCartonCost, findLaborTier, laborCost, laborFormula, type Labor
 import { getVersionSignature, isSnapshotValid, MAX_OFFLINE_DAYS } from '../src/lib/offlineCache';
 import { buildFeesFromItems, calculateShipment, docsFeeFromItems } from '../src/lib/shipmentCalc';
 import { purgeSavedPassword } from '../src/lib/savedLogin';
+import { canUsePrices, defaultTab, visibleTabs } from '../src/lib/roles';
+import {
+  DEFAULT_WAREHOUSE_FILTERS,
+  buildPurchaseExportRows,
+  canDeleteReceipt,
+  canRecordReceiptForOrder,
+  computeItemProgress,
+  computeLineTotal,
+  computeOrderCostTotals,
+  computeOrderProgress,
+  displayOrderTitle,
+  filterPurchaseBundles,
+  formatPurchaseNo,
+  isLatePurchaseOrder,
+} from '../src/lib/purchase';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
 import * as XLSX from 'xlsx';
 import {
@@ -39,7 +54,7 @@ import {
   resolveReleaseNotes,
   validateVersionSync,
 } from './release-utils.mjs';
-import type { CylinderOrder, PriceItem, SaleOrder } from '../src/types';
+import type { CylinderOrder, PriceItem, PurchaseOrderBundle, SaleOrder } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
   const base: PriceItem = {
@@ -648,6 +663,233 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.match(unitRow.detail ?? '', /ĐVT: đ\/kg → đ\/túi/);
     assert.equal(diffRows.find((r) => r.item_key === 'b')?.currency, 'USD');
     assert.equal(countZeroPriceItems(next), 1);
+  },
+
+  'roles decide the tabs: Thu mua & Kho never reach price tabs, Sale keeps them'() {
+    assert.equal(canUsePrices('admin'), true);
+    assert.equal(canUsePrices('staff'), true);
+    assert.equal(canUsePrices('procurement'), false);
+    assert.equal(canUsePrices('warehouse'), false);
+
+    for (const role of ['procurement', 'warehouse'] as const) {
+      assert.deepEqual(visibleTabs(role, false), ['purchase']);
+      assert.equal(defaultTab(role, false), 'purchase');
+      for (const tab of ['lookup', 'documents', 'orders', 'apal', 'admin'] as const) {
+        assert.equal(visibleTabs(role, true).includes(tab), false);
+      }
+    }
+    // A Thu mua who also buys print cylinders keeps that tab, after their own work
+    assert.deepEqual(visibleTabs('procurement', true), ['purchase', 'cylinder']);
+
+    assert.deepEqual(visibleTabs('staff', false), ['lookup', 'documents', 'orders', 'apal', 'purchase']);
+    assert.deepEqual(visibleTabs('staff', true), ['lookup', 'documents', 'orders', 'apal', 'cylinder', 'purchase']);
+    assert.equal(visibleTabs('staff', true).includes('admin'), false);
+    assert.equal(defaultTab('staff', false), 'lookup');
+    assert.deepEqual(visibleTabs('admin', true), [
+      'lookup', 'documents', 'orders', 'apal', 'cylinder', 'purchase', 'admin',
+    ]);
+    // An unknown role gets nothing
+    assert.deepEqual(visibleTabs('hacker', true), []);
+  },
+
+  'purchase helpers compute multi-batch progress, totals by currency, late alerts, filters, and safe exports'() {
+    const baseBundle: PurchaseOrderBundle = {
+      order: {
+        id: 'po-1',
+        order_no: 7,
+        title: '',
+        sale_user_id: 'sale-1',
+        sale_name: 'Lan',
+        sale_department: 'KD',
+        customer_name: 'Công ty ABC',
+        po_number: 'PO1, PO2',
+        needed_by: '2026-12-20',
+        expected_delivery_date: '2026-12-25',
+        status: 'partial',
+        status_at: '2026-12-22T00:00:00Z',
+        note: 'Giao cổng sau',
+        created_by: 'proc-1',
+        created_at: '2026-12-18T00:00:00Z',
+        updated_at: '2026-12-22T00:00:00Z',
+      },
+      items: [
+        {
+          id: 'it-1',
+          order_id: 'po-1',
+          sort_order: 0,
+          item_name: 'Pallet gỗ',
+          spec: '100x120',
+          unit: 'cái',
+          qty_ordered: 100,
+          note: '',
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+        {
+          id: 'it-2',
+          order_id: 'po-1',
+          sort_order: 1,
+          item_name: 'Ván gỗ',
+          spec: '18mm',
+          unit: 'tấm',
+          qty_ordered: 50,
+          note: '',
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+      attachments: [],
+      receipts: [
+        {
+          id: 'r-1',
+          order_id: 'po-1',
+          item_id: 'it-1',
+          received_date: '2026-12-22',
+          qty_good: 40,
+          qty_defect: 5,
+          note: 'Đợt 1',
+          photo_path: null,
+          photo_name: '',
+          received_by: 'wh-1',
+          received_by_name: 'Kho A',
+          created_at: '2026-12-22T00:00:00Z',
+        },
+        {
+          id: 'r-2',
+          order_id: 'po-1',
+          item_id: 'it-2',
+          received_date: '2026-12-23',
+          qty_good: 50,
+          qty_defect: 0,
+          note: 'Đủ ván',
+          photo_path: null,
+          photo_name: '',
+          received_by: 'wh-1',
+          received_by_name: 'Kho A',
+          created_at: '2026-12-23T00:00:00Z',
+        },
+      ],
+      orderCost: {
+        order_id: 'po-1',
+        supplier_name: 'NCC Gỗ Miền Nam',
+        supplier_po: 'MH-009',
+        currency: 'VND',
+        internal_note: 'Công nợ 30 ngày',
+        quote_file_path: null,
+        quote_file_name: '',
+        updated_by: 'proc-1',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+      itemCostsByItemId: {
+        'it-1': {
+          item_id: 'it-1',
+          order_id: 'po-1',
+          unit_price: 150000,
+          currency: 'VND',
+          supplier_name: '',
+          price_note: '',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+        'it-2': {
+          item_id: 'it-2',
+          order_id: 'po-1',
+          unit_price: 10,
+          currency: 'USD',
+          supplier_name: 'NCC Ván NK',
+          price_note: '',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      },
+    };
+
+    assert.equal(formatPurchaseNo(7), 'TM-007');
+    assert.equal(displayOrderTitle(baseBundle.order, baseBundle.items), 'Pallet gỗ (+1 món)');
+
+    const p1 = computeItemProgress(baseBundle.items[0], baseBundle.receipts);
+    assert.equal(p1.qtyGood, 40);
+    assert.equal(p1.qtyDefect, 5);
+    assert.equal(p1.qtyRemaining, 60);
+    assert.equal(p1.isComplete, false);
+
+    const op = computeOrderProgress(baseBundle.items, baseBundle.receipts);
+    assert.equal(op.totalItems, 2);
+    assert.equal(op.completedItems, 1);
+    assert.equal(op.totalDefect, 5);
+    assert.equal(op.totalRemaining, 60);
+    assert.equal(op.allComplete, false);
+
+    assert.equal(computeLineTotal(100, 150000), 15000000);
+    assert.deepEqual(computeOrderCostTotals(baseBundle), [
+      { currency: 'VND', amount: 15000000 },
+      { currency: 'USD', amount: 500 },
+    ]);
+
+    assert.equal(isLatePurchaseOrder(baseBundle.order, '2026-12-26'), true);
+    assert.equal(isLatePurchaseOrder(baseBundle.order, '2026-12-24'), false);
+    assert.equal(isLatePurchaseOrder({ ...baseBundle.order, status: 'completed' }, '2026-12-30'), false);
+
+    const byCode = filterPurchaseBundles(
+      [baseBundle],
+      { query: '#tm-007', status: 'open', saleUserId: 'sale-1', lateOnly: true, sort: 'newest' },
+      '2026-12-26'
+    );
+    assert.equal(byCode.length, 1);
+
+    const bySupplier = filterPurchaseBundles(
+      [baseBundle],
+      { query: 'mien nam', status: 'all', saleUserId: '', lateOnly: false, sort: 'newest' },
+      '2026-12-26'
+    );
+    assert.equal(bySupplier.length, 1);
+
+    // Export without costs must never leak supplier or pricing columns
+    const publicRows = buildPurchaseExportRows([baseBundle], false);
+    assert.equal(publicRows.length, 2);
+    assert.equal('NCC' in publicRows[0], false);
+    assert.equal('Đơn giá mua' in publicRows[0], false);
+    assert.equal('Thành tiền' in publicRows[0], false);
+
+    const privateRows = buildPurchaseExportRows([baseBundle], true);
+    assert.equal(privateRows[0]['NCC'], 'NCC Gỗ Miền Nam');
+    assert.equal(privateRows[1]['NCC'], 'NCC Ván NK');
+    assert.equal(privateRows[0]['Thành tiền'], 15000000);
+
+    // Warehouse receiving & 24h deletion rules + waiting filter
+    assert.equal(canRecordReceiptForOrder({ status: 'processing' }), false);
+    assert.equal(canRecordReceiptForOrder({ status: 'ordered' }), true);
+    assert.equal(canRecordReceiptForOrder({ status: 'partial' }), true);
+    assert.equal(canRecordReceiptForOrder({ status: 'completed' }), true);
+    assert.equal(canRecordReceiptForOrder({ status: 'closed_short' }), false);
+    assert.equal(canRecordReceiptForOrder({ status: 'cancelled' }), false);
+
+    const nowMs = Date.parse('2026-12-23T12:00:00Z');
+    const recentReceipt = { received_by: 'wh-1', created_at: '2026-12-23T06:00:00Z' };
+    const oldReceipt = { received_by: 'wh-1', created_at: '2026-12-22T10:00:00Z' };
+    assert.equal(canDeleteReceipt(recentReceipt, 'wh-1', 'warehouse', nowMs), true);
+    assert.equal(canDeleteReceipt(oldReceipt, 'wh-1', 'warehouse', nowMs), false);
+    assert.equal(canDeleteReceipt(recentReceipt, 'wh-2', 'warehouse', nowMs), false);
+    assert.equal(canDeleteReceipt(recentReceipt, 'proc-1', 'procurement', nowMs), false);
+    assert.equal(canDeleteReceipt(oldReceipt, 'admin-1', 'admin', nowMs), true);
+
+    const orderedLater: PurchaseOrderBundle = {
+      ...baseBundle,
+      order: {
+        ...baseBundle.order,
+        id: 'po-2',
+        order_no: 8,
+        status: 'ordered',
+        expected_delivery_date: '2026-12-21',
+      },
+    };
+    const draftOrder: PurchaseOrderBundle = {
+      ...baseBundle,
+      order: { ...baseBundle.order, id: 'po-3', order_no: 9, status: 'processing' },
+    };
+    const waiting = filterPurchaseBundles([baseBundle, orderedLater, draftOrder], DEFAULT_WAREHOUSE_FILTERS);
+    assert.deepEqual(
+      waiting.map((b) => b.order.id),
+      ['po-2', 'po-1']
+    );
   },
 
   'excel parsers filter hidden sheets, catch formula errors, warn on duplicates, and round-trip standard template'() {
