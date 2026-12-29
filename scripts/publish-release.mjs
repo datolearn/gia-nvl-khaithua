@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveReleaseNotes } from './release-utils.mjs';
 
 const { SUPABASE_URL, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN } = process.env;
 const AUDIENCE = 'gia-nvl-khaithua-releases';
@@ -33,7 +34,7 @@ const entry = (build, p) => ({ signature: build.signature, url: publicUrl(p) });
 
 const latest = {
   version,
-  notes: 'Bản cập nhật phần mềm tra cứu Bảng giá NVL & Gia công.',
+  notes: resolveReleaseNotes(process.env.RELEASE_NOTES),
   pub_date: new Date().toISOString(),
   platforms: {
     // Same fallback as the GitHub release: builds that do not say how they were installed use the MSI

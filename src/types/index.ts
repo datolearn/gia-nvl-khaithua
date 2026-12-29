@@ -123,7 +123,7 @@ export interface ParsedWorkbookResult {
 }
 
 export interface DiffItemPreview {
-  /** 'other' = giá bán giữ nguyên nhưng giá CN / tổ trưởng / giá phụ thay đổi */
+  /** 'other' = giá bán giữ nguyên nhưng giá CN / tổ trưởng / giá phụ / ĐVT thay đổi */
   status: 'added' | 'increased' | 'decreased' | 'other' | 'unchanged' | 'removed';
   item_key: string;
   sub_group: string;
@@ -135,7 +135,10 @@ export interface DiffItemPreview {
   /** Biến động lớn nhất trong mọi cột giá (giữ dấu), kể cả giá CN và giá phụ */
   max_change_pct: number | null;
   unit: string;
-  /** Thay đổi của các cột giá ngoài giá bán, VD: "Giá CN: 100 → 120" */
+  currency?: string;
+  /** True khi đổi đơn vị tính hoặc tiền tệ giữa 2 phiên bản */
+  unit_changed?: boolean;
+  /** Thay đổi của các cột ngoài giá bán, VD: "Giá CN: 100 → 120" */
   detail?: string;
 }
 

@@ -90,29 +90,45 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function isValidYmd(year: number, month: number, day: number): boolean {
+  if (year < 2020 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}
+
 /**
- * Parse Vietnamese/Chinese date strings found in filenames or sheet headers:
- * e.g., "15.12.26", "13.10.26", "8/9/26", "01.04.2026", "16/11/2026", "180324"
+ * Parse ISO or Vietnamese/Chinese date strings found in filenames or sheet headers:
+ * e.g., "2026-12-28", "15.12.26", "13.10.26", "8/9/26", "01.04.2026", "16/11/2026", "180324"
  */
 export function extractDateFromText(text: string): string | null {
+  // Match ISO yyyy-mm-dd / yyyy.mm.dd / yyyy/mm/dd first so "2026-12-28" isn't misread as "26-12-28"
+  const mIso = text.match(/(?:^|[^\d])(20\d{2})[-./](\d{1,2})[-./](\d{1,2})(?:[^\d]|$)/);
+  if (mIso) {
+    const year = parseInt(mIso[1], 10);
+    const month = parseInt(mIso[2], 10);
+    const day = parseInt(mIso[3], 10);
+    if (isValidYmd(year, month, day)) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
   // Match dd.mm.yyyy or dd/mm/yyyy or dd,mm,yyyy or dd.mm.yy
-  const m = text.match(/(\d{1,2})[./,-](\d{1,2})[./,-](\d{2,4})/);
+  const m = text.match(/(?:^|[^\d])(\d{1,2})[./,-](\d{1,2})[./,-](\d{2,4})(?:[^\d]|$)/);
   if (m) {
     const day = parseInt(m[1], 10);
     const month = parseInt(m[2], 10);
     let year = parseInt(m[3], 10);
     if (year < 100) year += 2000;
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2020 && year <= 2035) {
+    if (isValidYmd(year, month, day)) {
       return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }
-  // Match 6-digit ddmmyy like 180324
-  const m6 = text.match(/\b(\d{2})(\d{2})(\d{2})\b/);
+  // Match 6-digit ddmmyy like "180324" or "BangGia_180324.xlsx"
+  const m6 = text.match(/(?:^|[^\d])(\d{2})(\d{2})(\d{2})(?:[^\d]|$)/);
   if (m6) {
     const day = parseInt(m6[1], 10);
     const month = parseInt(m6[2], 10);
     const year = 2000 + parseInt(m6[3], 10);
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2020 && year <= 2035) {
+    if (isValidYmd(year, month, day)) {
       return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }

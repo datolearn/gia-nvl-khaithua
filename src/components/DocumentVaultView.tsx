@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
 import {
@@ -13,6 +13,7 @@ import {
   ZoomOut,
   Loader2,
   FolderOpen,
+  RotateCcw,
 } from 'lucide-react';
 import type { DocGroup, PriceDocument } from '@/types';
 import { getDocumentSignedUrl } from '@/lib/dataService';
@@ -20,6 +21,7 @@ import { formatDateVN, formatFileSize, removeVietnameseTones } from '@/lib/text'
 
 interface DocumentVaultViewProps {
   documents: PriceDocument[];
+  isOffline?: boolean;
 }
 
 const DOC_GROUP_META: Record<DocGroup | 'ALL', { label: string; color: string }> = {
@@ -30,7 +32,7 @@ const DOC_GROUP_META: Record<DocGroup | 'ALL', { label: string; color: string }>
   tham_khao: { label: 'Tham khảo (Carton, LCL/Air)', color: 'bg-purple-50 text-purple-700' },
 };
 
-export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents }) => {
+export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents, isOffline = false }) => {
   const [group, setGroup] = useState<DocGroup | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
   const [activeDoc, setActiveDoc] = useState<PriceDocument | null>(null);
@@ -41,11 +43,17 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const loadSeqRef = useRef(0);
+
+  const closeModal = () => {
+    loadSeqRef.current += 1;
+    setActiveDoc(null);
+  };
 
   useEffect(() => {
     if (!activeDoc) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveDoc(null);
+      if (e.key === 'Escape') closeModal();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -66,6 +74,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
   }, [documents, group, query]);
 
   const handleOpenDoc = async (doc: PriceDocument) => {
+    const seq = ++loadSeqRef.current;
     setActiveDoc(doc);
     setPreviewUrl(null);
     setPreviewHtml(null);
@@ -73,20 +82,31 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
     setActiveSheetIdx(0);
     setZoom(1);
     setPreviewError(null);
+
+    if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLoadingPreview(false);
+      setPreviewError('Máy đang mất mạng nên chưa tải được file gốc. Hãy kết nối Internet rồi bấm "Thử lại".');
+      return;
+    }
+
     setLoadingPreview(true);
 
     try {
       const signedUrl = await getDocumentSignedUrl(doc.storage_path, 'price-documents');
+      if (loadSeqRef.current !== seq) return;
 
       if (doc.file_type === 'pdf' || doc.file_type === 'image') {
         setPreviewUrl(signedUrl);
       } else if (doc.file_type === 'docx') {
         const resp = await fetch(signedUrl);
+        if (!resp.ok) throw new Error(`Không tải được file Word (mã lỗi ${resp.status}).`);
         const ab = await resp.arrayBuffer();
         const result = await mammoth.convertToHtml({ arrayBuffer: ab });
+        if (loadSeqRef.current !== seq) return;
         setPreviewHtml(result.value);
       } else if (doc.file_type === 'xlsx') {
         const resp = await fetch(signedUrl);
+        if (!resp.ok) throw new Error(`Không tải được file Excel (mã lỗi ${resp.status}).`);
         const ab = await resp.arrayBuffer();
         const wb = XLSX.read(ab, { type: 'array' });
         const meta = wb.Workbook?.Sheets ?? [];
@@ -96,16 +116,21 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
           const html = XLSX.utils.sheet_to_html(wb.Sheets[name]);
           sheets.push({ name, html });
         });
+        if (loadSeqRef.current !== seq) return;
+        if (sheets.length === 0) throw new Error('File Excel này không có sheet hiển thị nào.');
         setPreviewSheets(sheets);
       }
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setPreviewError(
         err instanceof Error
           ? err.message
           : 'Không thể tải tài liệu gốc. Vui lòng kiểm tra kết nối Internet.'
       );
     } finally {
-      setLoadingPreview(false);
+      if (loadSeqRef.current === seq) {
+        setLoadingPreview(false);
+      }
     }
   };
 
@@ -219,7 +244,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
       {activeDoc && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setActiveDoc(null)}
+          onClick={closeModal}
         >
           <div
             className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden"
@@ -255,7 +280,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
                   </>
                 )}
                 <button
-                  onClick={() => setActiveDoc(null)}
+                  onClick={closeModal}
                   className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -270,8 +295,16 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents 
                   <span className="text-sm">Đang tải tài liệu gốc...</span>
                 </div>
               ) : previewError ? (
-                <div className="m-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
-                  {previewError}
+                <div className="m-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex flex-wrap items-center justify-between gap-3">
+                  <span>{previewError}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDoc(activeDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-100 text-xs font-semibold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Thử lại
+                  </button>
                 </div>
               ) : activeDoc.file_type === 'pdf' && previewUrl ? (
                 <iframe

@@ -174,12 +174,21 @@ export async function getDocumentSignedUrl(storagePath: string, bucket = 'price-
   return data.signedUrl;
 }
 
+async function removeSourceFileQuietly(storagePath: string | null | undefined): Promise<void> {
+  if (!storagePath) return;
+  try {
+    await supabase.storage.from('price-source-files').remove([storagePath]);
+  } catch {
+    // Ignore storage cleanup failures so DB results / original errors are never masked
+  }
+}
+
 /**
- * Publish a new price version atomically:
+ * Publish a new price version (or save as an inactive draft when `activateImmediately` is false):
  * 1. Optional upload of original source file to `price-source-files`
  * 2. Insert `price_versions` row
  * 3. Batch-insert `price_items` (500 rows/chunk) & `price_notes`
- * 4. Call RPC `activate_price_version` to switch active version atomically
+ * 4. Optionally call RPC `activate_price_version` to switch active version atomically
  */
 export async function publishNewPriceVersion(params: {
   categoryCode: string;
@@ -192,6 +201,7 @@ export async function publishNewPriceVersion(params: {
   notes: PriceNote[];
   diffSummary: DiffSummary;
   userId: string;
+  activateImmediately?: boolean;
   onProgress?: (msg: string) => void;
 }): Promise<PriceVersion> {
   const {
@@ -205,6 +215,7 @@ export async function publishNewPriceVersion(params: {
     notes,
     diffSummary,
     userId,
+    activateImmediately = true,
     onProgress,
   } = params;
 
@@ -237,7 +248,10 @@ export async function publishNewPriceVersion(params: {
     .select('*')
     .single();
 
-  if (verErr || !versionRow) throw verErr ?? new Error('Không tạo được phiên bản mới');
+  if (verErr || !versionRow) {
+    await removeSourceFileQuietly(storagePath);
+    throw verErr ?? new Error('Không tạo được phiên bản mới');
+  }
 
   const versionId = (versionRow as PriceVersion).id;
 
@@ -274,8 +288,9 @@ export async function publishNewPriceVersion(params: {
 
     const { error: itemErr } = await supabase.from('price_items').insert(chunk);
     if (itemErr) {
-      // Cleanup orphan draft version on failure
+      // Cleanup orphan draft version and uploaded source file on failure
       await supabase.from('price_versions').delete().eq('id', versionId);
+      await removeSourceFileQuietly(storagePath);
       throw itemErr;
     }
   }
@@ -292,8 +307,13 @@ export async function publishNewPriceVersion(params: {
     );
     if (noteErr) {
       await supabase.from('price_versions').delete().eq('id', versionId);
+      await removeSourceFileQuietly(storagePath);
       throw noteErr;
     }
+  }
+
+  if (!activateImmediately) {
+    return { ...(versionRow as PriceVersion), is_active: false };
   }
 
   onProgress?.('Đang kích hoạt phiên bản mới cho toàn công ty...');
@@ -317,9 +337,13 @@ export async function rollbackToVersion(versionId: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function deleteVersion(versionId: string): Promise<void> {
+export async function deleteVersion(
+  versionId: string,
+  sourceStoragePath?: string | null
+): Promise<void> {
   const { error } = await supabase.from('price_versions').delete().eq('id', versionId);
   if (error) throw error;
+  await removeSourceFileQuietly(sourceStoragePath);
 }
 
 export async function uploadVaultDocument(params: {

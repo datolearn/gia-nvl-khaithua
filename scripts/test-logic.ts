@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { findOppNotes, groupOppRows, oppColumnDelta, oppFilm18Delta, surchargeAmounts } from '../src/lib/bopp';
-import { computePriceDiff, sortByChange } from '../src/lib/diffEngine';
+import { computePriceDiff, countZeroPriceItems, sortByChange } from '../src/lib/diffEngine';
+import { parseExcelBuffer } from '../src/lib/excelParsers';
+import { buildStandardExcelWorkbook } from '../src/lib/excelTemplates';
 import { formatCopyText, formatWorkerCopyText, secondaryHeader } from '../src/lib/priceText';
-import { findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
+import { calculateCartonCost, findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
+import { getVersionSignature, isSnapshotValid, MAX_OFFLINE_DAYS } from '../src/lib/offlineCache';
+import { buildFeesFromItems, calculateShipment, docsFeeFromItems } from '../src/lib/shipmentCalc';
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { amountToInput, parseAmount } from '../src/lib/numberInput';
 import * as XLSX from 'xlsx';
@@ -21,10 +25,20 @@ import {
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
-import { buildSearchText, formatPct } from '../src/lib/text';
+import { buildSearchText, extractDateFromText, formatPct } from '../src/lib/text';
 import {
-  cylinderAlerts, cylinderMessage, designFileType, filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
+  buildCylinderExportRows, CYLINDER_EXPORT_HEADERS, cylinderAlerts, cylinderMessage, designFileType,
+  filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
 } from '../src/lib/cylinder';
+import { buildFallbackInstallerUrl, formatUpdateErrorMessage } from '../src/lib/updater';
+import {
+  DEFAULT_RELEASE_NOTES,
+  extractCargoVersion,
+  extractTagVersion,
+  replaceCargoVersion,
+  resolveReleaseNotes,
+  validateVersionSync,
+} from './release-utils.mjs';
 import type { CylinderOrder, PriceItem, SaleOrder } from '../src/types';
 
 function item(over: Partial<PriceItem>): PriceItem {
@@ -179,6 +193,95 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(findLaborTier([], 50), null);
     assert.equal(Math.round(laborCost(tiers[1])), 3300);
     assert.equal(laborFormula(tiers[1]), '1.000 × 1.5 × 2 × 1.1');
+
+    // Carton cost calculation: m/cm conversion, manualLabor = 0 allowed, negative VAT clamped to 0
+    const resM = calculateCartonCost({
+      rawW: 0.4, rawL: 0.46, rawH: 0.18, unitMode: 'm', pcs: 50,
+      pricePerM2: 10000, vatPct: 10, tapeFee: 10, laborTiers: tiers, manualLabor: null,
+    });
+    const resCm = calculateCartonCost({
+      rawW: 40, rawL: 46, rawH: 18, unitMode: 'cm', pcs: 50,
+      pricePerM2: 10000, vatPct: 10, tapeFee: 10, laborTiers: tiers, manualLabor: null,
+    });
+    assert.ok(resM && resCm);
+    assert.equal(Number(resM.m2.toFixed(6)), Number(resCm.m2.toFixed(6)));
+    assert.equal(Math.round(resM.laborFee), 3300);
+
+    const zeroLabor = calculateCartonCost({
+      rawW: 0.4, rawL: 0.46, rawH: 0.18, unitMode: 'm', pcs: 50,
+      pricePerM2: 10000, vatPct: -15, tapeFee: 0, laborTiers: tiers, manualLabor: 0,
+    });
+    assert.ok(zeroLabor);
+    assert.equal(zeroLabor.vatPct, 0);
+    assert.equal(zeroLabor.laborFee, 0);
+    assert.equal(zeroLabor.isManualLabor, true);
+    assert.equal(zeroLabor.boxWithVat, zeroLabor.boxNoVat);
+  },
+
+  'shipment calculator extracts fees, docs fee, and computes LCL/AIR totals'() {
+    const xnkItems = [
+      item({ sub_group: 'LCL', item_name: 'AWB / Bill fee', currency: 'USD', sell_price: 40 }),
+      item({ sub_group: 'LCL', item_name: 'THC fee', currency: 'USD', sell_price: 20 }),
+      item({ sub_group: 'LCL', item_name: 'CFS fee', currency: 'USD', sell_price: 15 }),
+      item({ sub_group: 'AIR', item_name: 'AWB fee', currency: 'USD', sell_price: 35 }),
+      item({ sub_group: 'AIR', item_name: 'Terminal X-ray fee', currency: 'USD', sell_price: 0.1 }),
+      item({ sub_group: 'AIR', item_name: 'Thanh lý tờ khai', currency: 'USD', sell_price: 10 }),
+      item({ sub_group: 'LCL', item_name: 'Phí làm chứng từ', currency: 'VND', sell_price: null, note: 'Tạm tính 500,000 vnd/lô' }),
+    ];
+    assert.equal(docsFeeFromItems(xnkItems), '500000');
+
+    const lcl = buildFeesFromItems(xnkItems, 'LCL');
+    assert.equal(lcl.fees.length, 3);
+    assert.equal(lcl.missing.length, 5);
+    const lclRes = calculateShipment({
+      mode: 'LCL', fees: lcl.fees, cbmStr: '2,5', gwStr: '500', fxRateStr: '25.000',
+      includeDocsFee: true, docsFeeStr: '500.000', truckingVndStr: '1.000.000', extraUsdStr: '10',
+      disabledIds: { 'LCL:cfs': true },
+    });
+    // fixed=40, variable=20*2.5=50 (cfs disabled), extra=10 => 100 USD * 25,000 + 1,500,000 = 4,000,000
+    assert.equal(lclRes.fixedUsd, 40);
+    assert.equal(lclRes.variableUsd, 50);
+    assert.equal(lclRes.totalUsd, 100);
+    assert.equal(lclRes.grandTotalVnd, 4000000);
+
+    const air = buildFeesFromItems(xnkItems, 'AIR');
+    const airRes = calculateShipment({
+      mode: 'AIR', fees: air.fees, cbmStr: '1', gwStr: '1.000', fxRateStr: '25000',
+      includeDocsFee: false, docsFeeStr: '500000', truckingVndStr: '', extraUsdStr: '',
+      disabledIds: {},
+    });
+    // fixed=35, variable=0.1*1000 + 10*1 = 110 => 145 USD
+    assert.equal(airRes.tons, 1);
+    assert.equal(airRes.totalUsd, 145);
+    assert.equal(airRes.docsVnd, 0);
+  },
+
+  'offline cache checks 30-day expiry, user match, and version signature'() {
+    const now = Date.parse('2026-12-28T00:00:00Z');
+    const fresh = { userId: 'u1', lastSyncedAt: '2026-12-20T00:00:00Z' };
+    const expired = {
+      userId: 'u1',
+      lastSyncedAt: new Date(now - (MAX_OFFLINE_DAYS + 1) * 86_400_000).toISOString(),
+    };
+    assert.equal(isSnapshotValid(fresh, 'u1', now), true);
+    assert.equal(isSnapshotValid(fresh, 'u2', now), false);
+    assert.equal(isSnapshotValid(expired, 'u1', now), false);
+    assert.equal(isSnapshotValid({ userId: 'u1', lastSyncedAt: 'not-a-date' }, 'u1', now), false);
+
+    const sig1 = getVersionSignature([
+      { code: 'b', active_version_id: 'v2' },
+      { code: 'a', active_version_id: 'v1' },
+    ] as never);
+    const sig2 = getVersionSignature([
+      { code: 'a', active_version_id: 'v1' },
+      { code: 'b', active_version_id: 'v2' },
+    ] as never);
+    const sig3 = getVersionSignature([
+      { code: 'a', active_version_id: 'v9' },
+      { code: 'b', active_version_id: 'v2' },
+    ] as never);
+    assert.equal(sig1, sig2);
+    assert.notEqual(sig1, sig3);
   },
 
   'startup deletes the password saved by older builds, keeps the ID'() {
@@ -240,8 +343,31 @@ const tests: Record<string, () => void | Promise<void>> = {
     const lan = cylinder({ id: 'b', created_by: 'lan', sender_name: 'Lan', sender_department: 'KD' });
     assert.match(cylinderAlerts([], [lan], 'owner', 'dan')[0], /Lan \(KD\) gửi/);
     assert.match(cylinderAlerts([], [lan], 'buyer', 'mua')[0], /Lan \(KD\) gửi/);
+    assert.match(cylinderAlerts([lan], [{ ...lan, revision: 2 }], 'owner', 'dan')[0], /Lan \(KD\).*vừa được sửa/);
+    assert.match(cylinderAlerts([lan], [{ ...lan, status: 'cancelled' }], 'owner', 'dan')[0], /Lan \(KD\).*đã bị hủy/);
+    assert.match(cylinderAlerts([{ ...lan, status: 'cancelled' }], [{ ...lan, status: 'new' }], 'owner', 'dan')[0], /Lan \(KD\).*được mở lại/);
     assert.deepEqual(cylinderAlerts([], [lan], 'sender', 'lan'), []);
     assert.match(cylinderAlerts([lan], [{ ...lan, status: 'arrived' }], 'sender', 'lan')[0], /Trục đã về/);
+  },
+
+  'cylinder export rows match headers and Vietnamese formatting'() {
+    const o = cylinder({
+      order_no: 7,
+      sender_name: 'Lan',
+      sender_department: 'KD',
+      has_sample: true,
+      status: 'ordered',
+      created_at: '2026-12-26T04:00:00Z',
+      needed_by: '2027-01-05',
+      note: 'Giao gấp',
+    });
+    const rows = buildCylinderExportRows([o]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].length, CYLINDER_EXPORT_HEADERS.length);
+    assert.deepEqual(rows[0], [
+      7, 'HYPER CACHER', 'Lan (KD)', 'W44xH39xG20', 'Bọc viền Piping', 3, 12, 'OPP mờ', 'Có', 3,
+      'K, P534C, P2040C', 'Khải Thừa', 'Đã đặt trục', '26/12/2026', '05/01/2027', 'Giao gấp',
+    ]);
   },
 
   'cylinder filters combine sender, time, late orders and sorting'() {
@@ -434,6 +560,183 @@ const tests: Record<string, () => void | Promise<void>> = {
     ]);
     assert.equal(payPrefill.customer_name, 'KODIAK');
     assert.equal(payPrefill.po_invoice, 'PO-A');
+  },
+
+  'release version sync reads/updates [package] only and validates git tags'() {
+    const sampleCargo = [
+      '[package]',
+      'name = "gia-nvl-khaithua"',
+      'version = "1.0.30"',
+      '',
+      '[dependencies]',
+      'tauri = { version = "2", features = [] }',
+    ].join('\r\n');
+
+    assert.equal(extractCargoVersion(sampleCargo), '1.0.30');
+    const bumped = replaceCargoVersion(sampleCargo, '1.0.31');
+    assert.equal(extractCargoVersion(bumped), '1.0.31');
+    assert.ok(bumped.includes('\r\n'), 'preserves CRLF endings');
+    assert.ok(bumped.includes('tauri = { version = "2", features = [] }'), 'leaves dependencies untouched');
+
+    assert.equal(extractTagVersion('refs/tags/v1.0.30'), '1.0.30');
+    assert.equal(extractTagVersion('v1.0.31'), '1.0.31');
+    assert.equal(extractTagVersion('refs/heads/main'), null);
+
+    assert.equal(
+      validateVersionSync({ pkgVersion: '1.0.30', tauriVersion: '1.0.30', cargoVersion: '1.0.30', gitRef: 'refs/tags/v1.0.30' }).ok,
+      true
+    );
+    assert.equal(
+      validateVersionSync({ pkgVersion: '1.0.30', tauriVersion: '1.0.31', cargoVersion: '1.0.30' }).ok,
+      false
+    );
+    assert.equal(
+      validateVersionSync({ pkgVersion: '1.0.30', tauriVersion: '1.0.30', cargoVersion: '1.0.30', gitRef: 'refs/tags/v1.0.31' }).ok,
+      false
+    );
+  },
+
+  'release notes and updater fallback helpers handle edge cases'() {
+    assert.equal(resolveReleaseNotes(''), DEFAULT_RELEASE_NOTES);
+    assert.equal(resolveReleaseNotes('  \n\r\n  '), DEFAULT_RELEASE_NOTES);
+    assert.equal(
+      resolveReleaseNotes('  Sửa lỗi tra giá  \r\n\r\n  Thêm nút kiểm tra cập nhật  '),
+      'Sửa lỗi tra giá · Thêm nút kiểm tra cập nhật'
+    );
+    const longNotes = resolveReleaseNotes('A'.repeat(600));
+    assert.ok(longNotes.length <= 500 && longNotes.endsWith('…'));
+
+    assert.equal(
+      buildFallbackInstallerUrl('https://demo.supabase.co///'),
+      'https://demo.supabase.co/storage/v1/object/public/app-releases/KHO-GIA-NGUYEN-LIEU-setup.exe'
+    );
+    assert.equal(buildFallbackInstallerUrl(''), null);
+    assert.equal(buildFallbackInstallerUrl('not-a-url'), null);
+
+    assert.match(formatUpdateErrorMessage(new Error('Network request failed')), /mạng|máy chủ/i);
+    assert.match(formatUpdateErrorMessage(new Error('Invalid signature')), /xác thực/i);
+    assert.match(formatUpdateErrorMessage(new Error('Unknown error')), /thử lại|tải bộ cài/i);
+  },
+
+  'extractDateFromText reads ISO template filenames and Vietnamese dates accurately'() {
+    assert.equal(extractDateFromText('Mau_Chuan_nvl_quai_2026-12-28.xlsx'), '2026-12-28');
+    assert.equal(extractDateFromText('GIÁ MANH XK  BAO+TÚI ST  15.12.26.xlsx'), '2026-12-15');
+    assert.equal(extractDateFromText('ĐƠN GIÁ MAY TÚI NM 8.9.2026.xlsx'), '2026-09-08');
+    assert.equal(extractDateFromText('viền 01,04,2026'), '2026-04-01');
+    assert.equal(extractDateFromText('BangGia_180324.xlsx'), '2024-03-18');
+    assert.equal(extractDateFromText('invalid_2026-02-31.xlsx'), null);
+  },
+
+  'diff catches unit/currency changes and zero prices'() {
+    const old = [
+      item({ item_key: 'a', sell_price: 20000, unit: 'đ/kg', currency: 'VND' }),
+      item({ item_key: 'b', sell_price: 15, unit: 'USD / shipment', currency: 'USD' }),
+    ];
+    const next = [
+      item({ item_key: 'a', sell_price: 20000, unit: 'đ/túi', currency: 'VND' }),
+      item({ item_key: 'b', sell_price: 0, unit: 'USD / shipment', currency: 'USD' }),
+    ];
+    const { summary, diffRows } = computePriceDiff(next, old);
+    assert.equal(summary.updated, 2);
+    assert.equal(summary.unchanged, 0);
+    const unitRow = diffRows.find((r) => r.item_key === 'a')!;
+    assert.equal(unitRow.status, 'other');
+    assert.equal(unitRow.unit_changed, true);
+    assert.match(unitRow.detail ?? '', /ĐVT: đ\/kg → đ\/túi/);
+    assert.equal(diffRows.find((r) => r.item_key === 'b')?.currency, 'USD');
+    assert.equal(countZeroPriceItems(next), 1);
+  },
+
+  'excel parsers filter hidden sheets, catch formula errors, warn on duplicates, and round-trip standard template'() {
+    const toAb = (wb: XLSX.WorkBook) => XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    // 1. Manh workbook with hidden sheet & formula error
+    const wbManh = XLSX.utils.book_new();
+    const wsVisible = XLSX.utils.aoa_to_sheet([
+      ['BẢNG GIÁ MANH'],
+      ['克/m2', '宽度 (cm)', '卖价 15/12/2026'],
+      [70, 50, 28500],
+      [70, 60, '#VALUE!'],
+    ]);
+    const wsHidden = XLSX.utils.aoa_to_sheet([
+      ['克/m2', '宽度 (cm)', '卖价'],
+      [70, 50, 99999],
+    ]);
+    XLSX.utils.book_append_sheet(wbManh, wsVisible, '白 XA');
+    XLSX.utils.book_append_sheet(wbManh, wsHidden, 'NoiBo');
+    wbManh.Workbook = { Sheets: [{ name: '白 XA', Hidden: 0 }, { name: 'NoiBo', Hidden: 1 }] };
+
+    const resManh = parseExcelBuffer(toAb(wbManh), 'manh_xk', 'GIÁ MANH 15.12.26.xlsx');
+    assert.equal(resManh.detectedEffectiveDate, '2026-12-15');
+    assert.deepEqual(resManh.skippedHiddenSheets, ['NoiBo']);
+    assert.equal(resManh.items.length, 1);
+    assert.equal(resManh.items[0].sell_price, 28500);
+    assert.equal(resManh.warnings.filter((w) => w.level === 'error').length, 1);
+
+    // 2. May túi NM catches #REF! even when both price cells fail & warns on duplicate key
+    const wbMay = XLSX.utils.book_new();
+    const wsMay = XLSX.utils.aoa_to_sheet([
+      ['STT', 'Tên công đoạn', 'Đơn giá CN', 'Giá bán', 'ĐVT'],
+      ['I', 'May miệng', null, null, null],
+      ['1', 'May miệng thường', 100, 130, 'đ/túi'],
+      ['2', 'May miệng thường', 110, 140, 'đ/túi'],
+      ['3', 'May lỗi công thức', '#REF!', null, 'đ/túi'],
+    ]);
+    XLSX.utils.book_append_sheet(wbMay, wsMay, 'giá ống');
+    const resMay = parseExcelBuffer(toAb(wbMay), 'may_tui_nm', 'MayNM 8.9.2026.xlsx');
+    assert.equal(resMay.items.length, 2);
+    assert.equal(resMay.warnings.filter((w) => w.level === 'error').length, 1);
+    assert.equal(resMay.warnings.filter((w) => w.level === 'warning').length, 1);
+
+    // 3. Chi phí XNK catches formula error in fee column
+    const wbXnk = XLSX.utils.book_new();
+    const wsXnk = XLSX.utils.aoa_to_sheet([
+      ['No', 'AIR SHIPMENT', 'Currency', 'Fee', 'Unit', 'Note'],
+      ['1', 'THC', 'USD', 45.5, 'shipment', ''],
+      ['2', 'Broken Fee', 'USD', '#DIV/0!', 'shipment', ''],
+    ]);
+    XLSX.utils.book_append_sheet(wbXnk, wsXnk, 'Sheet1');
+    const resXnk = parseExcelBuffer(toAb(wbXnk), 'chi_phi_xnk', 'XNK 30.7.2025.xlsx');
+    assert.equal(resXnk.items.length, 1);
+    assert.equal(resXnk.items[0].currency, 'USD');
+    assert.equal(resXnk.warnings.filter((w) => w.level === 'error').length, 1);
+
+    // 4. Standard 11-column template round-trip + invalid price text / formula error detection
+    const baseItems = [
+      item({
+        category_code: 'nvl_quai',
+        item_key: 'NVL_QUAI|QUAI_MAU|BANG_GIA_QUAI|DO_485C|QUAI_TUI_MAU',
+        sub_group: 'Quai màu',
+        section: 'Bảng giá quai',
+        item_code: '1',
+        item_name: 'ĐỎ 485C',
+        spec: 'Quai túi màu',
+        unit: 'đ/kg',
+        sell_price: 20000,
+        secondary_price: 19000,
+        secondary_label: 'Loại AB',
+      }),
+    ];
+    const baseNotes = [{ sub_group: 'Chung', note_text: 'MOQ 100kg', sort_order: 1 }];
+    const wbTpl = buildStandardExcelWorkbook('nvl_quai', 'Quai túi', baseItems, baseNotes);
+    const resRoundTrip = parseExcelBuffer(toAb(wbTpl), 'nvl_quai', 'Mau_Chuan_nvl_quai_2026-12-28.xlsx');
+    assert.equal(resRoundTrip.detectedEffectiveDate, '2026-12-28');
+    assert.equal(resRoundTrip.items.length, 1);
+    assert.equal(resRoundTrip.notes.length, 1);
+    assert.equal(computePriceDiff(resRoundTrip.items, baseItems).summary.unchanged, 1);
+
+    const wsBad = XLSX.utils.aoa_to_sheet([
+      ['Nhóm', 'Mục / Loại', 'Mã / STT', 'Tên mặt hàng', 'Quy cách', 'Đơn vị', 'Giá CN', 'Giá bán', 'Giá phụ', 'Nhãn', 'Ghi chú'],
+      ['Quai màu', 'Bảng giá quai', '1', 'ĐỎ OK', '', 'đ/kg', null, '28.700', null, '', ''],
+      ['Quai màu', 'Bảng giá quai', '2', 'ĐỎ LỖI CHỮ', '', 'đ/kg', null, '28x', null, '', ''],
+      ['Quai màu', 'Bảng giá quai', '3', 'ĐỎ LỖI CÔNG THỨC', '', 'đ/kg', null, '#VALUE!', null, '', ''],
+    ]);
+    const wbBad = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wbBad, wsBad, 'BangGia');
+    const resBad = parseExcelBuffer(toAb(wbBad), 'nvl_quai', 'Mau_Chuan_nvl_quai_2026-12-28.xlsx');
+    assert.equal(resBad.items.length, 1);
+    assert.equal(resBad.items[0].sell_price, 28700);
+    assert.equal(resBad.warnings.filter((w) => w.level === 'error').length, 2);
   },
 };
 

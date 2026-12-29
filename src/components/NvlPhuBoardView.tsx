@@ -24,6 +24,7 @@ interface NvlPhuBoardViewProps {
   version: PriceVersion | null;
   isOldVersion: boolean;
   compact?: boolean;
+  onRememberItem?: (item: PriceItem) => void;
   onOpenHistory: (item: PriceItem) => void;
 }
 
@@ -79,6 +80,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   version,
   isOldVersion,
   compact = false,
+  onRememberItem,
   onOpenHistory,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -88,8 +90,9 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   const oppRows = useMemo(() => (categoryCode === 'nvl_opp' ? groupOppRows(items) : []), [categoryCode, items]);
   const allOppRows = useMemo(() => (categoryCode === 'nvl_opp' ? groupOppRows(allItems) : []), [categoryCode, allItems]);
 
-  const copyValue = async (id: string, value: string, e?: React.MouseEvent) => {
+  const copyValue = async (id: string, value: string, e?: React.MouseEvent, item?: PriceItem) => {
     e?.stopPropagation();
+    if (item) onRememberItem?.(item);
     const text = stampCopy(value, { effectiveDate: version?.effective_date, isOld: isOldVersion });
     try {
       await navigator.clipboard.writeText(text);
@@ -108,14 +111,21 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   const cellPy = compact ? 'py-1.5' : 'py-2.5';
 
   /** A price in the Quai, VKD and PE boards. Pass `change` only on the price that the change belongs to. */
-  const renderPrice = (id: string, price: number | null, label: string, copyText: string, change?: PriceItem) =>
+  const renderPrice = (
+    id: string,
+    price: number | null,
+    label: string,
+    copyText: string,
+    item: PriceItem,
+    change?: PriceItem
+  ) =>
     price === null ? (
       <td className={`px-4 ${cellPy} text-right text-[13px] text-slate-500`}>—</td>
     ) : (
       <td className="p-0 bg-[#FFF9E6] border-l border-amber-200/60">
         <button
           type="button"
-          onClick={(e) => copyValue(id, copyText, e)}
+          onClick={(e) => copyValue(id, copyText, e, item)}
           title={`Bấm để copy giá ${label}`}
           className={`w-full px-4 ${cellPy} text-right whitespace-nowrap cursor-pointer hover:bg-amber-200/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600`}
         >
@@ -227,12 +237,13 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                 </div>
                               </div>
                             </td>
-                            {renderPrice(idA, priceA, 'Loại A', `${item.item_name} — Loại A: ${formatMoney(priceA)} đ/kg`, item)}
+                            {renderPrice(idA, priceA, 'Loại A', `${item.item_name} — Loại A: ${formatMoney(priceA)} đ/kg`, item, item)}
                             {renderPrice(
                               idAB,
                               priceAB,
                               'Loại AB',
                               `${item.item_name} — Loại AB: ${formatMoney(priceAB)} đ/kg`,
+                              item,
                               isOnlyAB ? item : undefined
                             )}
                             <td className={`px-2.5 ${cellPy} text-center whitespace-nowrap`}>
@@ -243,7 +254,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                     const parts: string[] = [];
                                     if (priceA !== null) parts.push(`Loại A: ${formatMoney(priceA)}`);
                                     if (priceAB !== null) parts.push(`Loại AB: ${formatMoney(priceAB)}`);
-                                    copyValue(`row_${item.item_key}`, `${item.item_name} | ${parts.join(' · ')} đ/kg`, e);
+                                    copyValue(`row_${item.item_key}`, `${item.item_name} | ${parts.join(' · ')} đ/kg`, e, item);
                                   }}
                                   className={`p-1.5 rounded-lg transition cursor-pointer ${
                                     copiedId === `row_${item.item_key}`
@@ -406,8 +417,8 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                         </span>
                       </span>
                     </td>
-                    {renderPrice(idBlk, item.sell_price, 'Màu đen', `VKD ${code} — Màu đen: ${formatMoney(item.sell_price)} đ/kg`, item)}
-                    {renderPrice(idWht, item.secondary_price, 'Màu trắng', `VKD ${code} — Màu trắng: ${formatMoney(item.secondary_price)} đ/kg`)}
+                    {renderPrice(idBlk, item.sell_price, 'Màu đen', `VKD ${code} — Màu đen: ${formatMoney(item.sell_price)} đ/kg`, item, item)}
+                    {renderPrice(idWht, item.secondary_price, 'Màu trắng', `VKD ${code} — Màu trắng: ${formatMoney(item.secondary_price)} đ/kg`, item)}
                     <td className={`px-2 ${cellPy} text-center`}>
                       <button
                         type="button"
@@ -536,7 +547,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                 <span className="text-xs text-slate-400">—</span>
                               )}
                             </td>
-                            {renderPrice(idPe, item.sell_price, 'Bóng PE', `${item.item_name}: ${formatMoney(item.sell_price)} đ/kg (Không VAT)`, item)}
+                            {renderPrice(idPe, item.sell_price, 'Bóng PE', `${item.item_name}: ${formatMoney(item.sell_price)} đ/kg (Không VAT)`, item, item)}
                             <td className={`px-3 ${cellPy} text-center whitespace-nowrap`}>
                               <div className="inline-flex items-center gap-0.5">
                                 <button
@@ -545,7 +556,8 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
                                     copyValue(
                                       `perow_${item.item_key}`,
                                       `${item.item_name}: ${formatMoney(item.sell_price)} đ/kg (Không VAT)`,
-                                      e
+                                      e,
+                                      item
                                     )
                                   }
                                   className={`p-1.5 rounded-lg transition cursor-pointer ${
@@ -587,12 +599,48 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-xs font-bold uppercase text-slate-600 mb-2">Mục bổ sung ({otherItems.length})</div>
             <div className="divide-y divide-slate-100 text-sm">
-              {otherItems.map((it, idx) => (
-                <div key={it.id ?? idx} className="py-2 flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-800">{it.item_name}</span>
-                  <span className="font-mono font-bold text-blue-800">{formatMoney(it.sell_price)} {it.unit}</span>
-                </div>
-              ))}
+              {otherItems.map((it, idx) => {
+                const cid = `other_${it.item_key}`;
+                return (
+                  <div key={it.id ?? idx} className="py-2 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">{it.item_name}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-mono font-bold text-blue-800">
+                        {formatMoney(it.sell_price, it.currency)} {it.unit}
+                      </span>
+                      {it.sell_price !== null && (
+                        <button
+                          type="button"
+                          onClick={(e) =>
+                            copyValue(
+                              cid,
+                              `${it.item_name}: ${formatMoney(it.sell_price, it.currency)} ${it.unit}`,
+                              e,
+                              it
+                            )
+                          }
+                          className={`p-1.5 rounded-lg transition cursor-pointer ${
+                            copiedId === cid
+                              ? 'text-emerald-700 bg-emerald-100'
+                              : 'text-slate-400 hover:text-blue-700 hover:bg-blue-100/70'
+                          }`}
+                          title="Copy giá"
+                        >
+                          {copiedId === cid ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenHistory(it)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-100/70 transition cursor-pointer"
+                        title="Xem biểu đồ lịch sử giá"
+                      >
+                        <LineChartIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -648,7 +696,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
     }
     return (
       <td
-        onClick={(e) => copyValue(cid, `In OPP ${item.sub_group} (${colLabel}): ${formatMoney(val)} đ/m²`, e)}
+        onClick={(e) => copyValue(cid, `In OPP ${item.sub_group} (${colLabel}): ${formatMoney(val)} đ/m²`, e, item)}
         title={`Bấm để copy: ${item.sub_group} — ${colLabel}`}
         className={`px-1.5 ${cellPy} text-right font-mono text-[15.5px] font-bold border-l border-slate-200/70 cursor-pointer hover:brightness-95 transition whitespace-nowrap ${bgCls} ${textCls}`}
       >

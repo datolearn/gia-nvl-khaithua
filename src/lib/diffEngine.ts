@@ -22,8 +22,11 @@ function largest(pcts: Array<number | null>): number | null {
   return pcts.reduce((max, p) => (p !== null && (max === null || Math.abs(p) > Math.abs(max)) ? p : max), null);
 }
 
-/** Worker, leader and secondary prices that changed on a row that exists in both versions. */
-function otherPriceChanges(oldItem: PriceItem, item: PriceItem): { detail?: string; pcts: Array<number | null> } {
+/** Worker, leader, secondary prices, unit and currency changes on a row that exists in both versions. */
+function otherPriceChanges(
+  oldItem: PriceItem,
+  item: PriceItem
+): { detail?: string; pcts: Array<number | null>; unitChanged: boolean } {
   const fields = [
     ['Giá CN', oldItem.worker_price, item.worker_price],
     ['Tổ trưởng', oldItem.leader_price, item.leader_price],
@@ -31,14 +34,34 @@ function otherPriceChanges(oldItem: PriceItem, item: PriceItem): { detail?: stri
   ] as const;
   const changed = fields.filter(([, before, after]) => !samePrice(before, after));
   const pcts = changed.map(([, before, after]) => changePct(before, after));
-  const detail = changed
-    .map(([label, before, after], i) => {
-      const pct = pcts[i];
-      const suffix = pct === null ? '' : ` (${pct > 0 ? '+' : ''}${pct}%)`;
-      return `${label}: ${formatMoney(before, item.currency)} → ${formatMoney(after, item.currency)}${suffix}`;
-    })
-    .join(' · ');
-  return { detail: detail || undefined, pcts };
+  const parts = changed.map(([label, before, after], i) => {
+    const pct = pcts[i];
+    const suffix = pct === null ? '' : ` (${pct > 0 ? '+' : ''}${pct}%)`;
+    return `${label}: ${formatMoney(before, item.currency)} → ${formatMoney(after, item.currency)}${suffix}`;
+  });
+
+  const oldUnit = (oldItem.unit || '').trim();
+  const newUnit = (item.unit || '').trim();
+  const oldCur = (oldItem.currency || 'VND').trim();
+  const newCur = (item.currency || 'VND').trim();
+  let unitChanged = false;
+  if (oldUnit !== newUnit) {
+    unitChanged = true;
+    parts.push(`ĐVT: ${oldUnit || '—'} → ${newUnit || '—'}`);
+  }
+  if (oldCur !== newCur) {
+    unitChanged = true;
+    parts.push(`Tiền tệ: ${oldCur} → ${newCur}`);
+  }
+
+  return { detail: parts.join(' · ') || undefined, pcts, unitChanged };
+}
+
+/** Count parsed rows that have an explicit 0 in any price column (often a typo or broken formula). */
+export function countZeroPriceItems(items: PriceItem[]): number {
+  return items.filter(
+    (it) => it.sell_price === 0 || it.worker_price === 0 || it.secondary_price === 0
+  ).length;
 }
 
 /** Biggest price moves first; rows without a percentage (new, removed) keep their order after them. */
@@ -89,13 +112,14 @@ export function computePriceDiff(
         change_pct: null,
         max_change_pct: null,
         unit: item.unit,
+        currency: item.currency,
       });
       return { ...item, prev_sell_price: null, price_change_pct: null };
     }
 
     const oldPrice = oldItem.sell_price;
     const newPrice = item.sell_price;
-    const { detail, pcts } = otherPriceChanges(oldItem, item);
+    const { detail, pcts, unitChanged } = otherPriceChanges(oldItem, item);
 
     if (oldPrice !== null && newPrice !== null && Math.abs(newPrice - oldPrice) > 0.0001) {
       const pct = changePct(oldPrice, newPrice);
@@ -115,6 +139,8 @@ export function computePriceDiff(
         change_pct: pct,
         max_change_pct: largest([pct, ...pcts]),
         unit: item.unit,
+        currency: item.currency,
+        unit_changed: unitChanged || undefined,
         detail,
       });
 
@@ -134,6 +160,8 @@ export function computePriceDiff(
         change_pct: null,
         max_change_pct: largest(pcts),
         unit: item.unit,
+        currency: item.currency,
+        unit_changed: unitChanged || undefined,
         detail,
       });
     } else {
@@ -161,6 +189,7 @@ export function computePriceDiff(
         change_pct: null,
         max_change_pct: null,
         unit: oldItem.unit,
+        currency: oldItem.currency,
       });
     }
   }

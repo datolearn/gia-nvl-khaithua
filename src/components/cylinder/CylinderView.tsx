@@ -4,9 +4,11 @@ import {
   Ban,
   Check,
   ClipboardCopy,
+  Copy,
   Cylinder,
   Download,
   Eye,
+  FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -26,6 +28,7 @@ import {
   CYLINDER_STEPS,
   cylinderError,
   cylinderMessage,
+  exportCylinderOrdersExcel,
   filmText,
   filterCylinderOrders,
   formatBagSize,
@@ -127,9 +130,10 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   const [filter, setFilter] = useState<StatusFilter>('open');
   const [filters, setFilters] = useState<CylinderFilters>(NO_CYLINDER_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [form, setForm] = useState<{ order: CylinderOrder | null } | null>(null);
+  const [form, setForm] = useState<{ order: CylinderOrder | null; duplicateFrom?: CylinderOrder | null } | null>(null);
   const [people, setPeople] = useState<CylinderPeople | null>(null);
   const [peopleModal, setPeopleModal] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ kind: 'cancel' | 'delete'; order: CylinderOrder } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; url: string; isImage: boolean } | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -157,6 +161,15 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
       URL.revokeObjectURL(preview.url);
     };
   }, [preview]);
+
+  useEffect(() => {
+    if (!confirmAction) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && busy === null) setConfirmAction(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmAction, busy]);
 
   const setFilterField = (change: Partial<CylinderFilters>) => setFilters((prev) => ({ ...prev, ...change }));
   const filtered = useMemo(() => filterCylinderOrders(orders, filters), [orders, filters]);
@@ -203,18 +216,32 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
       onToast(`${saved.name}: ${CYLINDER_STATUS[status].label}`);
     });
 
-  const cancelOrder = (order: CylinderOrder) => {
-    if (!confirm(`Hủy đơn trục in "${order.name}"? Người phụ trách sẽ thấy đơn đã hủy.`)) return;
-    changeStatus(order, 'cancelled');
+  const cancelOrder = (order: CylinderOrder) => setConfirmAction({ kind: 'cancel', order });
+
+  const removeOrder = (order: CylinderOrder) => setConfirmAction({ kind: 'delete', order });
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    const { kind, order } = confirmAction;
+    if (kind === 'cancel') {
+      await changeStatus(order, 'cancelled');
+    } else {
+      await run('delete', 'Chưa xóa được đơn.', async () => {
+        await deleteCylinderOrder(order);
+        onChanged(null, order.id);
+        onToast(`Đã xóa đơn ${order.name}.`);
+      });
+    }
+    setConfirmAction(null);
   };
 
-  const removeOrder = (order: CylinderOrder) => {
-    if (!confirm(`Xóa hẳn đơn "${order.name}" và file thiết kế? Không khôi phục lại được.`)) return;
-    run('delete', 'Chưa xóa được đơn.', async () => {
-      await deleteCylinderOrder(order);
-      onChanged(null, order.id);
-      onToast(`Đã xóa đơn ${order.name}.`);
-    });
+  const triggerDownload = (url: string, fileName: string, revokeAfter: boolean) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    if (revokeAfter) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    onToast(`Đang lưu ${fileName} vào thư mục Downloads.`);
   };
 
   const openFile = (order: CylinderOrder) =>
@@ -227,13 +254,18 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   const saveFile = (order: CylinderOrder) =>
     run('download', 'Chưa tải được file thiết kế.', async () => {
       const url = URL.createObjectURL(await downloadCylinderFile(order));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = order.file_name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      onToast(`Đang lưu ${order.file_name} vào thư mục Downloads.`);
+      triggerDownload(url, order.file_name, true);
     });
+
+  const exportVisible = () => {
+    if (visible.length === 0) return;
+    try {
+      exportCylinderOrdersExcel(visible);
+      onToast(`Đã xuất ${visible.length} đơn trục in ra file Excel.`);
+    } catch (err) {
+      onToast(cylinderError(err, 'Chưa xuất được file Excel.'), 'error');
+    }
+  };
 
   const copyMessage = async (order: CylinderOrder) => {
     try {
@@ -308,13 +340,25 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
               )}
             </div>
           </div>
-          <button
-            onClick={() => copyMessage(o)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[14px] font-bold cursor-pointer"
-          >
-            <ClipboardCopy className="w-4 h-4" />
-            Copy tin nhắn
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canSend && (
+              <button
+                onClick={() => setForm({ order: null, duplicateFrom: o })}
+                title="Tạo đơn mới điền sẵn thông số của đơn này (cần chọn file thiết kế mới)"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[14px] font-bold cursor-pointer"
+              >
+                <Copy className="w-4 h-4 text-orange-600" />
+                Nhân bản
+              </button>
+            )}
+            <button
+              onClick={() => copyMessage(o)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[14px] font-bold cursor-pointer"
+            >
+              <ClipboardCopy className="w-4 h-4" />
+              Copy tin nhắn
+            </button>
+          </div>
         </div>
 
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70">
@@ -594,18 +638,29 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             <X className="w-3.5 h-3.5" /> Xóa lọc
           </button>
         )}
-        <select
-          aria-label="Sắp xếp"
-          value={filters.sort}
-          onChange={(e) => setFilterField({ sort: e.target.value as CylinderSort })}
-          className={`${SELECT} ml-auto`}
-        >
-          {SORTS.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.label}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            onClick={exportVisible}
+            disabled={visible.length === 0}
+            title="Xuất các đơn trục in đang lọc ra file Excel (.xlsx)"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-[13px] font-semibold cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Xuất Excel ({visible.length})
+          </button>
+          <select
+            aria-label="Sắp xếp"
+            value={filters.sort}
+            onChange={(e) => setFilterField({ sort: e.target.value as CylinderSort })}
+            className={SELECT}
+          >
+            {SORTS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {error && (
@@ -691,7 +746,78 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
       )}
 
       {form && (
-        <CylinderForm order={form.order} orders={orders} onSaved={handleSaved} onClose={() => setForm(null)} />
+        <CylinderForm
+          order={form.order}
+          duplicateFrom={form.duplicateFrom}
+          orders={orders}
+          onSaved={handleSaved}
+          onConflict={async () => {
+            setForm(null);
+            await onRefresh();
+            onToast(
+              'Đơn vừa được người khác thay đổi. App đã tải lại bản mới nhất, bạn kiểm tra lại trước khi sửa.',
+              'error'
+            );
+          }}
+          onClose={() => setForm(null)}
+        />
+      )}
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => busy === null && setConfirmAction(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cylinder-confirm-title"
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 bg-rose-50 flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+              <h3 id="cylinder-confirm-title" className="text-base font-bold text-slate-900">
+                {confirmAction.kind === 'cancel' ? 'Xác nhận hủy đơn trục in' : 'Xác nhận xóa vĩnh viễn đơn'}
+              </h3>
+            </div>
+            <div className="px-6 py-4 text-[14px] text-slate-700 space-y-2">
+              <p>
+                {confirmAction.kind === 'cancel' ? (
+                  <>
+                    Hủy đơn trục in <strong>"{confirmAction.order.name}"</strong>? Người phụ trách mua trục sẽ thấy đơn
+                    đã hủy (bạn vẫn có thể mở lại sau).
+                  </>
+                ) : (
+                  <>
+                    Xóa hẳn đơn <strong>"{confirmAction.order.name}"</strong> và file thiết kế đính kèm? Thao tác này
+                    không khôi phục lại được.
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                disabled={busy !== null}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-[13.5px] font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={executeConfirmAction}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-[13.5px] font-bold cursor-pointer"
+              >
+                {busy !== null && <Loader2 className="w-4 h-4 animate-spin" />}
+                {confirmAction.kind === 'cancel' ? 'Xác nhận hủy đơn' : 'Xóa vĩnh viễn'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {peopleModal && people && (
@@ -724,7 +850,7 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
               <h3 className="text-base font-bold text-slate-900 truncate mr-auto">{preview.name}</h3>
               {preview.isImage && (
                 <button
@@ -734,6 +860,13 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                   {zoomed ? 'Thu vừa màn hình' : 'Xem cỡ thật'}
                 </button>
               )}
+              <button
+                onClick={() => triggerDownload(preview.url, preview.name, false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                Tải về
+              </button>
               <button
                 autoFocus
                 onClick={() => setPreview(null)}

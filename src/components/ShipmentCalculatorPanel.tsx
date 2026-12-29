@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ship,
   Plane,
@@ -12,111 +12,43 @@ import {
 import type { PriceItem } from '@/types';
 import { formatMoney } from '@/lib/text';
 import { stampCopy, type CopyContext } from '@/lib/priceText';
-import { parseAmount } from '@/lib/numberInput';
+import {
+  buildFeesFromItems,
+  calculateShipment,
+  docsFeeFromItems,
+  type ShipmentMode,
+} from '@/lib/shipmentCalc';
 
 interface ShipmentCalculatorPanelProps {
   items: PriceItem[];
   copyContext: CopyContext;
 }
 
-interface FeeDef {
-  id: string;
-  label: string;
-  basis: 'fixed' | 'per_cbm' | 'per_gw' | 'per_ton';
-  unitText: string;
-  optional?: boolean;
-  defaultEnabled: boolean;
-}
-
-interface FeeLine extends FeeDef {
-  rate: number;
-}
-
-const LCL_FEES: FeeDef[] = [
-  { id: 'bill', label: 'AWB / Bill fee (phí bill)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'ams', label: 'AMS / ENS / ACI', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'thc', label: 'THC (Phí dịch vụ hàng hóa cảng)', basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
-  { id: 'cfs', label: 'CFS (Phí kho hàng lẻ)', basis: 'per_cbm', unitText: 'per CBM', defaultEnabled: true },
-  { id: 'handling', label: 'Handling fee (phí xử lý)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'data', label: 'Data transmission fee', basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
-  { id: 'vgm', label: 'VGM SOLAS administration fee', basis: 'fixed', unitText: 'per shipment', defaultEnabled: true },
-  { id: 'telex', label: 'Telex release (if any)', basis: 'fixed', unitText: 'per Hawb', optional: true, defaultEnabled: true },
-];
-
-const AIR_FEES: FeeDef[] = [
-  { id: 'awb', label: 'AWB fee (phí bill)', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'ams', label: 'AMS / ENS / ACI', basis: 'fixed', unitText: 'per Hawb', defaultEnabled: true },
-  { id: 'xray', label: 'Terminal X-ray fee (phí soi chiếu)', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'terminal', label: 'Terminal Cargo service fee', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'handling', label: 'Handling fee (phí xử lý)', basis: 'per_gw', unitText: 'per GW (kg)', defaultEnabled: true },
-  { id: 'liquidation', label: 'Thanh lý tờ khai (Liquidation)', basis: 'per_ton', unitText: 'per TON', defaultEnabled: true },
-  { id: 'customs', label: 'Thủ tục hải quan xuất khẩu (if any)', basis: 'fixed', unitText: 'per shipment', optional: true, defaultEnabled: true },
-];
-
 const QUICK_CBM = [1, 2, 3, 5, 7, 10, 15, 20];
 const QUICK_GW = [50, 100, 200, 300, 500, 1000, 1500];
 
-function parsePositive(val: string): number {
-  const n = Number(val.replace(/,/g, '.').trim());
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
-/** Money and kg fields: "1.500.000" and "26.500" use thousand separators. */
-function parseMoney(val: string): number {
-  return parseAmount(val) ?? 0;
-}
-
-/**
- * Rates come only from the synced `chi_phi_xnk` price list. A fee that is not in the list
- * is reported in `missing` instead of being left out of the total unnoticed.
- */
-function buildFeesFromItems(items: PriceItem[], group: 'LCL' | 'AIR'): { fees: FeeLine[]; missing: string[] } {
-  const matching = items.filter((i) => i.sub_group.toUpperCase().includes(group) && i.currency === 'USD' && i.sell_price !== null);
-  const fees: FeeLine[] = [];
-  const missing: string[] = [];
-
-  for (const def of group === 'LCL' ? LCL_FEES : AIR_FEES) {
-    const found = matching.find((it) => {
-      const n = it.item_name.toLowerCase();
-      if (def.id === 'bill' || def.id === 'awb') return n.includes('awb') || n.includes('phí bill');
-      if (def.id === 'ams') return n.includes('ams');
-      if (def.id === 'thc') return n.includes('thc');
-      if (def.id === 'cfs') return n.includes('cfs');
-      if (def.id === 'xray') return n.includes('x-ray') || n.includes('soi chiếu');
-      if (def.id === 'terminal') return n.includes('terminal cargo');
-      if (def.id === 'handling') return n.includes('handling');
-      if (def.id === 'data') return n.includes('data transmission');
-      if (def.id === 'vgm') return n.includes('vgm');
-      if (def.id === 'telex') return n.includes('telex');
-      if (def.id === 'liquidation') return n.includes('liquidation') || n.includes('thanh lý');
-      if (def.id === 'customs') return n.includes('customs clearance') || n.includes('hải quan');
-      return false;
-    });
-    if (found) fees.push({ ...def, rate: Number(found.sell_price) });
-    else missing.push(def.label);
-  }
-  return { fees, missing };
-}
-
-/** The document fee is written in the note of its row, e.g. "Tạm tính 500,000 vnd". */
-function docsFeeFromItems(items: PriceItem[]): string {
-  const row = items.find((i) => i.item_name.toLowerCase().includes('chứng từ'));
-  const amount = parseAmount(row?.note.match(/([\d.,]+)\s*vnd/i)?.[1] ?? '');
-  return amount ? String(amount) : '';
-}
-
 export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = ({ items, copyContext }) => {
-  const [mode, setMode] = useState<'LCL' | 'AIR'>('LCL');
+  const [mode, setMode] = useState<ShipmentMode>('LCL');
   const [cbmStr, setCbmStr] = useState('5');
   const [gwStr, setGwStr] = useState('500');
   const [fxRateStr, setFxRateStr] = useState('26500');
   const [includeDocsFee, setIncludeDocsFee] = useState(true);
+  const defaultDocsFee = useMemo(() => docsFeeFromItems(items), [items]);
   const [docsFeeStr, setDocsFeeStr] = useState(() => docsFeeFromItems(items));
+  const [docsFeeEdited, setDocsFeeEdited] = useState(false);
   const [truckingVndStr, setTruckingVndStr] = useState('');
   const [extraUsdStr, setExtraUsdStr] = useState('');
   const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  // Keep docs fee synced when items finish loading or when switching price versions,
+  // unless the user manually typed a custom amount.
+  useEffect(() => {
+    if (!docsFeeEdited) {
+      setDocsFeeStr(defaultDocsFee);
+    }
+  }, [defaultDocsFee, docsFeeEdited]);
 
   const { fees, missing } = useMemo(() => buildFeesFromItems(items, mode), [items, mode]);
 
@@ -124,72 +56,30 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
     setDisabledIds((prev) => ({ ...prev, [`${mode}:${id}`]: !prev[`${mode}:${id}`] }));
   };
 
-  const calc = useMemo(() => {
-    const cbm = parsePositive(cbmStr);
-    const gw = parseMoney(gwStr);
-    const tons = gw / 1000;
-    const fxRate = parseMoney(fxRateStr) || 26500;
-    const docsVnd = includeDocsFee ? parseMoney(docsFeeStr) : 0;
-    const truckingVnd = parseMoney(truckingVndStr);
-    const extraUsd = parseMoney(extraUsdStr);
-
-    let fixedUsd = 0;
-    let variableUsd = 0;
-
-    const lines = fees.map((f) => {
-      const enabled = !disabledIds[`${mode}:${f.id}`];
-      let amount = 0;
-      let qtyDesc = 'Cố định';
-      if (f.basis === 'fixed') {
-        amount = f.rate;
-      } else if (f.basis === 'per_cbm') {
-        amount = f.rate * cbm;
-        qtyDesc = `${formatMoney(f.rate, 'USD', 2)} × ${cbm} CBM`;
-      } else if (f.basis === 'per_gw') {
-        amount = f.rate * gw;
-        qtyDesc = `${formatMoney(f.rate, 'USD', 2)} × ${gw} kg`;
-      } else if (f.basis === 'per_ton') {
-        amount = f.rate * tons;
-        qtyDesc = `${formatMoney(f.rate, 'USD', 2)} × ${tons.toFixed(3)} tấn`;
-      }
-
-      if (enabled) {
-        if (f.basis === 'fixed') fixedUsd += amount;
-        else variableUsd += amount;
-      }
-
-      return { ...f, enabled, amount, qtyDesc };
-    });
-
-    const totalUsd = fixedUsd + variableUsd + extraUsd;
-    const usdInVnd = totalUsd * fxRate;
-    const localVnd = docsVnd + truckingVnd;
-    const grandTotalVnd = usdInVnd + localVnd;
-
-    return {
-      cbm,
-      gw,
-      tons,
-      fxRate,
-      docsVnd,
-      truckingVnd,
-      extraUsd,
-      fixedUsd,
-      variableUsd,
-      totalUsd,
-      usdInVnd,
-      localVnd,
-      grandTotalVnd,
-      lines,
-    };
-  }, [mode, fees, cbmStr, gwStr, fxRateStr, includeDocsFee, docsFeeStr, truckingVndStr, extraUsdStr, disabledIds]);
+  const calc = useMemo(
+    () =>
+      calculateShipment({
+        mode,
+        fees,
+        cbmStr,
+        gwStr,
+        fxRateStr,
+        includeDocsFee,
+        docsFeeStr,
+        truckingVndStr,
+        extraUsdStr,
+        disabledIds,
+      }),
+    [mode, fees, cbmStr, gwStr, fxRateStr, includeDocsFee, docsFeeStr, truckingVndStr, extraUsdStr, disabledIds]
+  );
 
   const handleReset = () => {
     setCbmStr('5');
     setGwStr('500');
     setFxRateStr('26500');
     setIncludeDocsFee(true);
-    setDocsFeeStr(docsFeeFromItems(items));
+    setDocsFeeEdited(false);
+    setDocsFeeStr(defaultDocsFee);
     setTruckingVndStr('');
     setExtraUsdStr('');
     setDisabledIds({});
@@ -393,10 +283,15 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                 <span>Gồm phí làm chứng từ:</span>
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 disabled={!includeDocsFee}
                 value={docsFeeStr}
-                onChange={(e) => setDocsFeeStr(e.target.value)}
+                onChange={(e) => {
+                  setDocsFeeEdited(true);
+                  setDocsFeeStr(e.target.value);
+                }}
+                placeholder="500000"
                 className="w-28 px-2 py-1 text-xs font-mono font-semibold bg-slate-50 border border-slate-300 rounded-lg disabled:opacity-50"
               />
               <span className="text-slate-400">VND</span>

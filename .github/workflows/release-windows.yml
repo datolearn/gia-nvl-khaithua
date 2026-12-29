@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Ghi chú thay đổi của bản phát hành (để trống sẽ tự lấy từ Git)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -16,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,6 +41,24 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Verify version sync across files and tag
+        run: npm run release:check
+
+      - name: Run logic unit tests
+        run: npm run test:logic
+
+      - name: Type-check and build frontend
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+
+      - name: Resolve release notes
+        id: release_notes
+        run: node scripts/release-tools.mjs notes --github-output
+        env:
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+
       - name: Build & Publish Tauri Windows Installer (.exe / .msi)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -45,7 +70,10 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Bảng Giá NVL Khải Thừa v__VERSION__'
-          releaseBody: 'Bản cập nhật phần mềm tra cứu Bảng giá NVL & Gia công (Windows .exe). Xem mục Assets để tải bộ cài đặt.'
+          releaseBody: |
+            ${{ steps.release_notes.outputs.notes }}
+
+            Xem mục Assets để tải bộ cài đặt Windows (.exe / .msi).
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
@@ -54,3 +82,4 @@ jobs:
         run: node scripts/publish-release.mjs
         env:
           SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          RELEASE_NOTES: ${{ steps.release_notes.outputs.notes }}

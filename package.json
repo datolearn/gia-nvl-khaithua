@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test:parsers": "npx tsx scripts/test-parsers.ts",
-    "test:logic": "npx tsx scripts/test-logic.ts"
+    "test:logic": "npx tsx scripts/test-logic.ts",
+    "release:check": "node scripts/release-tools.mjs check",
+    "version:set": "node scripts/release-tools.mjs set"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",

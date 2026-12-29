@@ -5,6 +5,7 @@ import { fetchCylinderOrders, fetchCylinderRole } from './cylinderService';
 import { isTauriRuntime } from './supabase';
 
 const POLL_MS = 60 * 1000;
+const FOCUS_COOLDOWN_MS = 15 * 1000;
 
 /** Flash the taskbar button, for when the app is open behind other windows. */
 async function flashTaskbar() {
@@ -29,14 +30,23 @@ export function useCylinderOrders(userId: string | null, onAlert: (msg: string) 
   const seenRef = useRef<CylinderOrder[] | null>(null);
   /** Only the latest request may write, and never over a change saved while it was running */
   const seqRef = useRef(0);
+  const lastAttemptRef = useRef(0);
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
   const onAlertRef = useRef(onAlert);
   onAlertRef.current = onAlert;
 
-  const refresh = useCallback(async () => {
+  const runRefresh = useCallback(async (force: boolean) => {
     const uid = userIdRef.current;
     if (!uid) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('Máy đang mất mạng, chưa cập nhật được đơn trục in. App sẽ tự tải lại khi có mạng.');
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - lastAttemptRef.current < FOCUS_COOLDOWN_MS) return;
+    lastAttemptRef.current = now;
+
     const seq = ++seqRef.current;
     try {
       const nextRole = await fetchCylinderRole(uid);
@@ -59,6 +69,8 @@ export function useCylinderOrders(userId: string | null, onAlert: (msg: string) 
     }
   }, []);
 
+  const refresh = useCallback(() => runRefresh(true), [runRefresh]);
+
   /** Show a change this person just made, without alerting them about it. */
   const putOrder = useCallback((order: CylinderOrder | null, removedId?: string) => {
     const apply = (list: CylinderOrder[]) => {
@@ -72,22 +84,29 @@ export function useCylinderOrders(userId: string | null, onAlert: (msg: string) 
 
   useEffect(() => {
     seqRef.current++;
+    lastAttemptRef.current = 0;
     setRole(null);
     setOrders([]);
     setError(null);
     setLoaded(false);
     seenRef.current = null;
     if (!userId) return;
-    refresh();
-    const timer = window.setInterval(refresh, POLL_MS);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
+    runRefresh(true);
+    const onPassiveRefresh = () => {
+      void runRefresh(false);
+    };
+    const onOnline = () => {
+      void runRefresh(true);
+    };
+    const timer = window.setInterval(onPassiveRefresh, POLL_MS);
+    window.addEventListener('focus', onPassiveRefresh);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', onPassiveRefresh);
+      window.removeEventListener('online', onOnline);
     };
-  }, [userId, refresh]);
+  }, [userId, runRefresh]);
 
   return { role, orders, error, loaded, refresh, putOrder };
 }

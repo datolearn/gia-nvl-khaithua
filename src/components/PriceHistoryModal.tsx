@@ -189,6 +189,9 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                       <th className="px-4 py-2.5 text-left font-semibold">Phiên bản</th>
                       {hasWorkerPrice && <th className="px-4 py-2.5 text-right font-semibold">Đơn giá CN</th>}
                       <th className="px-4 py-2.5 text-right font-semibold">{mainPriceLabel(item) || 'Giá bán'}</th>
+                      {hasSecondaryPrice && (
+                        <th className="px-4 py-2.5 text-right font-semibold">{secondaryLabel(item)}</th>
+                      )}
                       <th className="px-4 py-2.5 text-right font-semibold">Biến động kỳ trước</th>
                     </tr>
                   </thead>
@@ -216,6 +219,11 @@ export const PriceHistoryModal: React.FC<PriceHistoryModalProps> = ({ item, onCl
                           <td className="px-4 py-2.5 text-right font-mono font-semibold text-blue-800">
                             {formatMoney(pt.sell_price, item.currency)}
                           </td>
+                          {hasSecondaryPrice && (
+                            <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800">
+                              {formatMoney(pt.secondary_price, item.currency)}
+                            </td>
+                          )}
                           <td className="px-4 py-2.5 text-right">
                             {diffPct === null ? (
                               <span className="text-xs text-slate-400">Đợt đầu</span>

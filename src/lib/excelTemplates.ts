@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { PriceItem, PriceNote } from '@/types';
+import type { DiffItemPreview, PriceItem, PriceNote } from '@/types';
 import { todayIso } from './text';
 
 /**
@@ -56,12 +56,12 @@ const DEFAULT_SAMPLES: Record<string, unknown[][]> = {
   ],
 };
 
-export function downloadStandardExcelTemplate(
+export function buildStandardExcelWorkbook(
   categoryCode: string,
-  categoryName: string,
+  _categoryName: string,
   currentItems: PriceItem[] = [],
   currentNotes: PriceNote[] = []
-): void {
+): XLSX.WorkBook {
   const dataRows: unknown[][] =
     currentItems.length > 0
       ? currentItems.map((it) => [
@@ -109,7 +109,79 @@ export function downloadStandardExcelTemplate(
   wsNotes['!cols'] = [{ wch: 24 }, { wch: 90 }];
   XLSX.utils.book_append_sheet(wb, wsNotes, 'GhiChu');
 
+  return wb;
+}
+
+export function downloadStandardExcelTemplate(
+  categoryCode: string,
+  categoryName: string,
+  currentItems: PriceItem[] = [],
+  currentNotes: PriceNote[] = []
+): void {
+  const wb = buildStandardExcelWorkbook(categoryCode, categoryName, currentItems, currentNotes);
   const safeName = categoryCode.replace(/[^a-zA-Z0-9_-]/g, '_');
   const dateTag = todayIso();
   XLSX.writeFile(wb, `Mau_Chuan_${safeName}_${dateTag}.xlsx`);
+}
+
+const DIFF_STATUS_LABEL: Record<DiffItemPreview['status'], string> = {
+  added: 'Mới thêm',
+  increased: 'Tăng giá',
+  decreased: 'Giảm giá',
+  other: 'Đổi giá CN / phụ / ĐVT',
+  removed: 'Bị gỡ bỏ',
+  unchanged: 'Không đổi',
+};
+
+export function exportDiffToExcel(
+  categoryCode: string,
+  versionLabel: string,
+  rows: DiffItemPreview[]
+): void {
+  const headers = [
+    'Trạng thái',
+    'Nhóm',
+    'Hạng mục',
+    'Quy cách',
+    'ĐVT',
+    'Tiền tệ',
+    'Giá cũ',
+    'Giá mới',
+    'Biến động (%)',
+    'Biến động lớn nhất (%)',
+    'Chi tiết thay đổi khác',
+  ];
+  const data = rows.map((r) => [
+    DIFF_STATUS_LABEL[r.status] ?? r.status,
+    r.sub_group,
+    r.item_name,
+    r.spec,
+    r.unit,
+    r.currency ?? 'VND',
+    r.old_price,
+    r.new_price,
+    r.change_pct,
+    r.max_change_pct,
+    r.detail ?? '',
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
+  ws['!cols'] = [
+    { wch: 20 },
+    { wch: 22 },
+    { wch: 38 },
+    { wch: 24 },
+    { wch: 12 },
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 40 },
+  ];
+  ws['!autofilter'] = { ref: `A1:K${Math.max(2, data.length + 1)}` };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'DoiChieuGia');
+  const safeCat = categoryCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeVer = (versionLabel || todayIso()).replace(/[^\w\-]+/g, '_').slice(0, 32);
+  XLSX.writeFile(wb, `Doi_Chieu_${safeCat}_${safeVer}.xlsx`);
 }

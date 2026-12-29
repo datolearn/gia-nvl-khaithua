@@ -47,7 +47,7 @@ import {
   saveOfflineSnapshot,
 } from '@/lib/offlineCache';
 import { LoginScreen } from '@/components/LoginScreen';
-import { UpdateBanner } from '@/components/UpdateBanner';
+import { UpdateBanner, type UpdateCheckStatus } from '@/components/UpdateBanner';
 import { LookupView } from '@/components/LookupView';
 import { DocumentVaultView } from '@/components/DocumentVaultView';
 import { AdminView } from '@/components/AdminView';
@@ -93,6 +93,8 @@ export const App: React.FC = () => {
   const [isOffline, setIsOffline] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncToast, setSyncToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null);
+  const [updateCheckSignal, setUpdateCheckSignal] = useState(0);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [historyItem, setHistoryItem] = useState<PriceItem | null>(null);
   const [welcomeWish, setWelcomeWish] = useState<string | null>(() => getWelcomeWish());
   const [goodbyeWish, setGoodbyeWish] = useState<string | null>(null);
@@ -126,6 +128,23 @@ export const App: React.FC = () => {
     setSyncToast(toast);
     setTimeout(() => setSyncToast((prev) => (prev === toast ? null : prev)), 5000);
   }, []);
+
+  const handleUpdateCheckStatus = useCallback(
+    (status: UpdateCheckStatus) => {
+      if (status.state === 'checking') {
+        setCheckingUpdate(true);
+        return;
+      }
+      setCheckingUpdate(false);
+      if (status.message) {
+        showToast(
+          status.message,
+          status.state === 'error' || status.state === 'offline' ? 'error' : 'ok'
+        );
+      }
+    },
+    [showToast]
+  );
 
   const cylinder = useCylinderOrders(profile?.id ?? null, showToast);
   const cylinderRole = cylinder.role;
@@ -551,7 +570,10 @@ export const App: React.FC = () => {
 
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
-      <UpdateBanner />
+      <UpdateBanner
+        checkSignal={updateCheckSignal}
+        onCheckStatus={handleUpdateCheckStatus}
+      />
 
       {/* Toasts stack above the footer, clear of the search and filter controls */}
       <div className="fixed bottom-10 right-5 z-50 flex flex-col items-end gap-2" aria-live="polite">
@@ -758,6 +780,7 @@ export const App: React.FC = () => {
             itemsByVersion={itemsByVersion}
             notesByVersion={notesByVersion}
             cartonRates={cartonRates}
+            isOffline={isOffline}
             selectedCategoryCode={selectedCategoryCode}
             onSelectCategory={setSelectedCategoryCode}
             onLoadVersionData={handleLoadVersionData}
@@ -765,7 +788,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'documents' && <DocumentVaultView documents={documents} />}
+        {activeTab === 'documents' && <DocumentVaultView documents={documents} isOffline={isOffline} />}
 
         {activeTab === 'orders' && (
           <SaleOrdersView
@@ -866,6 +889,16 @@ export const App: React.FC = () => {
           >
             <Award className="w-3 h-3" />
             <span>Crafted by Dan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUpdateCheckSignal((n) => n + 1)}
+            disabled={checkingUpdate}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium disabled:opacity-60 transition cursor-pointer"
+            title="Kiểm tra xem có bản cập nhật phần mềm mới không"
+          >
+            <RefreshCw className={`w-3 h-3 ${checkingUpdate ? 'animate-spin text-indigo-400' : ''}`} />
+            <span>{checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật'}</span>
           </button>
           <button
             type="button"

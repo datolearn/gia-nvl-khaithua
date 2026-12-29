@@ -98,24 +98,31 @@ export async function createCylinderOrder(fields: CylinderOrderFields, file: Fil
   return data as CylinderOrder;
 }
 
+/** Null when the order was changed since this person last saw it, so nothing was saved. */
 export async function updateCylinderOrder(
   order: CylinderOrder,
   fields: CylinderOrderFields,
   file: File | null
-): Promise<CylinderOrder> {
+): Promise<CylinderOrder | null> {
   const design = file ? await uploadDesign(order.id, file) : null;
   const { data, error } = await supabase
     .from('cylinder_orders')
     .update({ ...fields, ...design })
     .eq('id', order.id)
-    .select('*')
-    .single();
+    .eq('revision', order.revision)
+    .eq('status', order.status)
+    .select('*');
   if (error) {
     if (design) await removeDesign(design.file_path);
     throw error;
   }
+  const saved = (data?.[0] ?? null) as CylinderOrder | null;
+  if (!saved) {
+    if (design) await removeDesign(design.file_path);
+    return null;
+  }
   if (design) await removeDesign(order.file_path);
-  return data as CylinderOrder;
+  return saved;
 }
 
 /** Null when the order was changed since this person last saw it, so nothing was saved. */

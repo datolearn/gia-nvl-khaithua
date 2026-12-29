@@ -31,7 +31,7 @@ import { searchItems } from '@/lib/search';
 import { addRecentItem, loadManhView, loadRecentItems, saveManhView, type ManhView } from '@/lib/viewPrefs';
 import { formatCopyText, formatWorkerCopyText, type CopyContext } from '@/lib/priceText';
 import { formatDateVN, formatMoney, formatPct } from '@/lib/text';
-import { CartonCalculatorPanel, type CartonPresetInput } from '@/components/CartonCalculatorPanel';
+import { CartonCalculatorPanel } from '@/components/CartonCalculatorPanel';
 import { ShipmentCalculatorPanel } from '@/components/ShipmentCalculatorPanel';
 import type { CartonRates } from '@/lib/cartonRates';
 import { PriceList, type SortDir, type SortField } from '@/components/PriceList';
@@ -43,6 +43,7 @@ interface LookupViewProps {
   itemsByVersion: Record<string, PriceItem[]>;
   notesByVersion: Record<string, PriceNote[]>;
   cartonRates: CartonRates | null;
+  isOffline?: boolean;
   selectedCategoryCode: string;
   onSelectCategory: (code: string) => void;
   onLoadVersionData: (versionId: string) => Promise<void>;
@@ -132,6 +133,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
   itemsByVersion,
   notesByVersion,
   cartonRates,
+  isOffline = false,
   selectedCategoryCode,
   onSelectCategory,
   onLoadVersionData,
@@ -160,7 +162,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [recentItems, setRecentItems] = useState(loadRecentItems);
-  const [cartonPreset, setCartonPreset] = useState<CartonPresetInput | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const widthMenuRef = useRef<HTMLDivElement>(null);
 
@@ -203,6 +204,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
   useEffect(() => {
     setVersionLoadFailed(false);
     if (selectedVersionId && !itemsByVersion[selectedVersionId]) {
+      if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
+        setVersionLoadFailed(true);
+        return;
+      }
       let cancelled = false;
       onLoadVersionData(selectedVersionId).catch(() => {
         if (!cancelled) setVersionLoadFailed(true);
@@ -211,7 +216,7 @@ export const LookupView: React.FC<LookupViewProps> = ({
         cancelled = true;
       };
     }
-  }, [selectedVersionId, itemsByVersion, onLoadVersionData]);
+  }, [selectedVersionId, itemsByVersion, onLoadVersionData, isOffline]);
 
   // Keyboard ergonomics: Ctrl+K or '/' to focus search, Esc to clear
   useEffect(() => {
@@ -489,7 +494,9 @@ export const LookupView: React.FC<LookupViewProps> = ({
     selectedSection !== 'ALL' ||
     selectedGsm !== 'ALL' ||
     selectedWidths.length > 0 ||
-    searchQuery.trim() !== '';
+    searchQuery.trim() !== '' ||
+    pickedGroup !== null ||
+    pickedKey !== null;
 
   const resetAllFilters = () => {
     setSelectedSubGroup('ALL');
@@ -498,6 +505,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
     setSelectedWidths([]);
     setWidthMenuOpen(false);
     setWidthFilterText('');
+    setPickedGroup(null);
+    setPickedKey(null);
     changeQuery('');
     setSortField('default');
   };
@@ -575,21 +584,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
     const key = `${item.category_code}|${item.item_key}${price === 'worker' ? '|cn' : ''}`;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
-  };
-
-  const handleCartonRowSelect = (item: PriceItem) => {
-    const dimMatch = item.spec.match(/([\d.]+)\s*m\s*×\s*([\d.]+)\s*m\s*×\s*([\d.]+)\s*m/i);
-    const pcsMatch = item.item_name.match(/(\d+)\s*pc/i);
-    const priceM2Match = item.note.match(/([\d.,]+)\s*đ\/m²/i);
-    if (dimMatch && pcsMatch) {
-      setCartonPreset({
-        widthM: Number(dimMatch[1]),
-        lengthM: Number(dimMatch[2]),
-        heightM: Number(dimMatch[3]),
-        pcs: Number(pcsMatch[1]),
-        pricePerM2: priceM2Match ? Number(priceM2Match[1].replace(/[.,]/g, '')) : undefined,
-      });
-    }
   };
 
   const cartonDefaultPricePerM2 = useMemo(() => {
@@ -739,12 +733,16 @@ export const LookupView: React.FC<LookupViewProps> = ({
                     onChange={(e) => setSelectedVersionId(e.target.value)}
                     className="text-xs font-medium bg-transparent text-slate-700 focus:outline-none cursor-pointer"
                   >
-                    {categoryVersions.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.is_active ? '★ ' : 'Cũ: '}
-                        {v.version_label} ({formatDateVN(v.effective_date)})
-                      </option>
-                    ))}
+                    {categoryVersions.map((v) => {
+                      const isCached = Boolean(itemsByVersion[v.id]);
+                      const offlineTag = isOffline ? (isCached ? ' · Đã lưu' : ' · Cần mạng') : '';
+                      return (
+                        <option key={v.id} value={v.id}>
+                          {v.is_active ? '★ ' : 'Cũ: '}
+                          {v.version_label} ({formatDateVN(v.effective_date)}){offlineTag}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
@@ -800,10 +798,10 @@ export const LookupView: React.FC<LookupViewProps> = ({
           {!isCartonCategory && !searchAllCategories && (hints.length > 0 || recentRows.length > 0) && sourceItems.length > 0 && (
             <div
               className={`flex flex-wrap items-center gap-1.5 h-[26px] overflow-hidden ${
-                recentRows.length > 0 && !isNvlPhuBoard ? '' : '[@media(max-height:760px)]:hidden'
+                recentRows.length > 0 ? '' : '[@media(max-height:760px)]:hidden'
               }`}
             >
-              {recentRows.length > 0 && !isNvlPhuBoard && (
+              {recentRows.length > 0 && (
                 <>
                   <span className="inline-flex items-center gap-1 text-[12px] text-slate-600 font-semibold mr-0.5">
                     <History className="w-3.5 h-3.5" /> Vừa tra:
@@ -1283,7 +1281,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
             version={currentVersion}
             isOldVersion={isOldVersion}
             compact={compact}
-            onOpenHistory={onOpenHistory}
+            onRememberItem={rememberItem}
+            onOpenHistory={openHistory}
           />
         )}
 
@@ -1292,7 +1291,6 @@ export const LookupView: React.FC<LookupViewProps> = ({
           <CartonCalculatorPanel
             rates={cartonRates}
             defaultPricePerM2={cartonDefaultPricePerM2}
-            externalPreset={cartonPreset}
             copyContext={{ effectiveDate: currentVersion?.effective_date, isOld: isOldVersion }}
           />
         )}
@@ -1422,7 +1420,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
               {versionLoadFailed ? (
                 <>
                   <AlertTriangle className="w-7 h-7 text-amber-500" />
-                  <span>Không tải được bảng giá này. Kiểm tra kết nối mạng rồi thử lại.</span>
+                  <span>
+                    {isOffline
+                      ? 'Phiên bản cũ này chưa được lưu sẵn trên máy. Hãy kết nối mạng rồi bấm Thử lại.'
+                      : 'Không tải được bảng giá này. Kiểm tra kết nối mạng rồi thử lại.'}
+                  </span>
                   <button
                     onClick={() => {
                       setVersionLoadFailed(false);

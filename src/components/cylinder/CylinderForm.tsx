@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
-import { AlertCircle, FileCheck, Loader2, Send, UploadCloud, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, FileCheck, Info, Loader2, Send, UploadCloud, X } from 'lucide-react';
 import type { CylinderOrder, CylinderOrderFields } from '@/types';
 import { cylinderError, designFileType, MAX_CYLINDER_FILE_BYTES, parseCm, parseColors } from '@/lib/cylinder';
 import { createCylinderOrder, updateCylinderOrder } from '@/lib/cylinderService';
 import { formatFileSize } from '@/lib/text';
 
 interface CylinderFormProps {
-  /** Null for a new order */
+  /** Non-null when editing an existing order */
   order: CylinderOrder | null;
+  /** Non-null when duplicating specs from an earlier order into a brand-new order */
+  duplicateFrom?: CylinderOrder | null;
   /** Earlier orders, for suggestions while typing */
   orders: CylinderOrder[];
   onSaved: (order: CylinderOrder) => void;
+  onConflict: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -21,25 +24,82 @@ const cmText = (n: number | null | undefined) => (n ? String(n).replace('.', ','
 
 const suggestions = (base: string[], used: string[]) => Array.from(new Set([...base, ...used.filter(Boolean)]));
 
-export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSaved, onClose }) => {
-  const [name, setName] = useState(order?.name ?? '');
-  const [width, setWidth] = useState(cmText(order?.width_cm));
-  const [height, setHeight] = useState(cmText(order?.height_cm));
-  const [gusset, setGusset] = useState(cmText(order?.gusset_cm));
-  const [structure, setStructure] = useState(order?.structure ?? '');
-  const [mouthFold, setMouthFold] = useState(cmText(order?.mouth_fold_cm));
-  const [handleGap, setHandleGap] = useState(cmText(order?.handle_gap_cm));
-  const [film, setFilm] = useState(order ? order.film : 'OPP mờ');
-  const [hasSample, setHasSample] = useState(order?.has_sample ?? false);
-  const [colorText, setColorText] = useState(order?.colors.join(', ') ?? '');
-  const [invoiceCompany, setInvoiceCompany] = useState(order ? order.invoice_company : 'Khải Thừa');
-  const [neededBy, setNeededBy] = useState(order?.needed_by ?? '');
-  const [note, setNote] = useState(order?.note ?? '');
+export const CylinderForm: React.FC<CylinderFormProps> = ({
+  order,
+  duplicateFrom = null,
+  orders,
+  onSaved,
+  onConflict,
+  onClose,
+}) => {
+  const seed = order ?? duplicateFrom;
+  const initial = {
+    name: seed?.name ?? '',
+    width: cmText(seed?.width_cm),
+    height: cmText(seed?.height_cm),
+    gusset: cmText(seed?.gusset_cm),
+    structure: seed?.structure ?? '',
+    mouthFold: cmText(seed?.mouth_fold_cm),
+    handleGap: cmText(seed?.handle_gap_cm),
+    film: seed ? seed.film : 'OPP mờ',
+    hasSample: seed?.has_sample ?? false,
+    colorText: seed?.colors.join(', ') ?? '',
+    invoiceCompany: seed ? seed.invoice_company : 'Khải Thừa',
+    neededBy: order ? (order.needed_by ?? '') : '',
+    note: seed?.note ?? '',
+  };
+
+  const [name, setName] = useState(initial.name);
+  const [width, setWidth] = useState(initial.width);
+  const [height, setHeight] = useState(initial.height);
+  const [gusset, setGusset] = useState(initial.gusset);
+  const [structure, setStructure] = useState(initial.structure);
+  const [mouthFold, setMouthFold] = useState(initial.mouthFold);
+  const [handleGap, setHandleGap] = useState(initial.handleGap);
+  const [film, setFilm] = useState(initial.film);
+  const [hasSample, setHasSample] = useState(initial.hasSample);
+  const [colorText, setColorText] = useState(initial.colorText);
+  const [invoiceCompany, setInvoiceCompany] = useState(initial.invoiceCompany);
+  const [neededBy, setNeededBy] = useState(initial.neededBy);
+  const [note, setNote] = useState(initial.note);
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const colors = parseColors(colorText);
+  const isDirty =
+    file !== null ||
+    name !== initial.name ||
+    width !== initial.width ||
+    height !== initial.height ||
+    gusset !== initial.gusset ||
+    structure !== initial.structure ||
+    mouthFold !== initial.mouthFold ||
+    handleGap !== initial.handleGap ||
+    film !== initial.film ||
+    hasSample !== initial.hasSample ||
+    colorText !== initial.colorText ||
+    invoiceCompany !== initial.invoiceCompany ||
+    neededBy !== initial.neededBy ||
+    note !== initial.note;
+
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (isDirty) setConfirmDiscard(true);
+    else onClose();
+  }, [saving, isDirty, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (confirmDiscard) setConfirmDiscard(false);
+      else requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmDiscard, requestClose]);
 
   const pickFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -88,7 +148,16 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
 
     setSaving(true);
     try {
-      onSaved(order ? await updateCylinderOrder(order, fields, file) : await createCylinderOrder(fields, file!));
+      if (order) {
+        const saved = await updateCylinderOrder(order, fields, file);
+        if (!saved) {
+          await onConflict();
+          return;
+        }
+        onSaved(saved);
+      } else {
+        onSaved(await createCylinderOrder(fields, file!));
+      }
     } catch (err) {
       setError(cylinderError(err, order ? 'Chưa lưu được đơn.' : 'Chưa gửi được đơn.'));
       setSaving(false);
@@ -116,30 +185,47 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+      onClick={requestClose}
+    >
       <form
         onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="cylinder-form-title"
         className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-200 bg-orange-50 flex items-center justify-between gap-4 shrink-0">
-          <h3 id="cylinder-form-title" className="text-lg font-bold text-slate-900">
-            {order ? `Sửa đơn trục in: ${order.name}` : 'Đặt trục in mới'}
+          <h3 id="cylinder-form-title" className="text-lg font-bold text-slate-900 truncate">
+            {order
+              ? `Sửa đơn trục in: ${order.name}`
+              : duplicateFrom
+                ? `Nhân bản đơn trục in (từ: ${duplicateFrom.name})`
+                : 'Đặt trục in mới'}
           </h3>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             aria-label="Đóng"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-orange-100 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-orange-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+          {duplicateFrom && !order && (
+            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-[13px] flex items-start gap-2">
+              <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+              <span>
+                Đã điền sẵn thông số từ đơn số <strong>{duplicateFrom.order_no}</strong>. Hãy kiểm tra lại tên mẫu, ngày
+                cần trục và chọn <strong>file thiết kế mới</strong> trước khi gửi.
+              </span>
+            </div>
+          )}
           <label className="block">
             <span className="block text-[13px] font-semibold text-slate-700 mb-1">
               Tên mẫu <span className="text-red-600">*</span>
@@ -318,6 +404,33 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
           </label>
         </div>
 
+        {confirmDiscard && (
+          <div
+            role="alert"
+            className="px-6 py-3 border-t border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-3 shrink-0"
+          >
+            <span className="text-[13px] font-semibold text-amber-950">
+              Bạn có nội dung vừa nhập chưa lưu. Đóng form và bỏ thay đổi?
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[13px] font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                Tiếp tục nhập
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-bold cursor-pointer"
+              >
+                Đóng & bỏ thay đổi
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
           <div role="alert" className="text-[13px] text-red-700 font-semibold flex items-center gap-2">
             {error && (
@@ -330,7 +443,7 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
           <div className="flex gap-2 shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={saving}
               className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-[14px] font-semibold hover:bg-slate-100 cursor-pointer"
             >
@@ -338,8 +451,8 @@ export const CylinderForm: React.FC<CylinderFormProps> = ({ order, orders, onSav
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white text-[14px] font-bold cursor-pointer"
+              disabled={saving || (order !== null && !isDirty)}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-[14px] font-bold cursor-pointer"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               {saving ? 'Đang gửi...' : order ? 'Lưu và báo lại' : 'Gửi đơn'}

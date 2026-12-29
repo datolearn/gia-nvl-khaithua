@@ -32,7 +32,42 @@ function cellPrice(val: unknown): number | null {
 
 function isErrorCell(val: unknown): boolean {
   if (typeof val !== 'string') return false;
-  return /^#(VALUE|REF|DIV\/0|NAME|N\/A|NUM)!?/i.test(val.trim());
+  return /^#(VALUE|REF|DIV\/0|NAME|N\/A|NUM|NULL)!?/i.test(val.trim());
+}
+
+function hasInvalidPriceText(raw: unknown, parsed: number | null): boolean {
+  if (parsed !== null || raw === null || raw === undefined) return false;
+  if (typeof raw !== 'string') return false;
+  const s = raw.trim();
+  return s !== '' && s !== '-' && s !== '—';
+}
+
+function dedupeItemKey(
+  baseKey: string,
+  seenKeys: Set<string>,
+  warnings: ParseWarning[],
+  sheet: string,
+  rowNum: number,
+  label: string
+): string {
+  if (!seenKeys.has(baseKey)) {
+    seenKeys.add(baseKey);
+    return baseKey;
+  }
+  let dup = 2;
+  let itemKey = `${baseKey}_${dup}`;
+  while (seenKeys.has(itemKey)) {
+    dup += 1;
+    itemKey = `${baseKey}_${dup}`;
+  }
+  seenKeys.add(itemKey);
+  warnings.push({
+    sheet,
+    row: rowNum,
+    level: 'warning',
+    message: `Dòng ${rowNum} (${label}) trùng mã nhận diện trong cùng file — tự tách thành khóa phụ #${dup}.`,
+  });
+  return itemKey;
 }
 
 function getVisibleSheets(wb: XLSX.WorkBook): {
@@ -413,6 +448,20 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
       // Stop at signature footer
       if (/người lập|quản lý|người duyệt|制表/i.test(`${col0} ${name}`)) continue;
 
+      if (
+        isErrorCell(row[workerCol]) ||
+        isErrorCell(row[sellCol]) ||
+        (secondaryCol >= 0 && isErrorCell(row[secondaryCol]))
+      ) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel tại dòng ${r + 1}${name ? `: ${name}` : ''}.`,
+        });
+        continue;
+      }
+
       // Section header (Roman numeral I, II, III, IV, V...)
       if (/^[IVX]+\.?$/i.test(col0) && name && workerPrice === null && sellPrice === null) {
         currentSection = normalizeMaySection(`${col0}. ${name}`);
@@ -444,25 +493,10 @@ function parseMayTuiNM(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResul
       if (!name) continue;
       if (isPhuTroSheet && workerPrice === 0 && sellPrice === null) continue;
 
-      if (isErrorCell(row[workerCol]) || isErrorCell(row[sellCol])) {
-        warnings.push({
-          sheet: sheetName,
-          row: r + 1,
-          level: 'error',
-          message: `Lỗi công thức tại dòng ${r + 1}: ${name}`,
-        });
-        continue;
-      }
-
       const sectionLabel = isPhuTroSheet ? classifyPhuTroSection(name) : currentSection || 'Chung';
 
-      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(sectionLabel)}|${normalizeKeySegment(name)}`;
-      let itemKey = baseKey;
-      let dup = 2;
-      while (seenKeys.has(itemKey)) {
-        itemKey = `${baseKey}_${dup++}`;
-      }
-      seenKeys.add(itemKey);
+      const baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(sectionLabel)}|${normalizeKeySegment(name)}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, name);
 
       sortOrder += 1;
       items.push({
@@ -581,6 +615,24 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
       const oldRefPrice = prevPriceCol >= 0 ? cellNum(row[prevPriceCol]) : null;
       const rowNote = noteCol >= 0 ? cellSingleLine(row[noteCol]) : '';
 
+      if (isErrorCell(row[activePriceCol])) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel tại dòng ${r + 1}${name ? `: ${name}` : ''} (${cellStr(row[activePriceCol])}).`,
+        });
+        continue;
+      }
+      if (prevPriceCol >= 0 && isErrorCell(row[prevPriceCol])) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'warning',
+          message: `Cột giá cũ tham chiếu bị lỗi công thức tại dòng ${r + 1}${name ? `: ${name}` : ''}.`,
+        });
+      }
+
       if (/^[IVX]+\.?$/i.test(col0) && name && sellPrice === null) {
         currentSection = normalizeMaySection(`${col0}. ${name}`);
         continue;
@@ -596,11 +648,8 @@ function parseMayTuiNgoai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
 
       if (!name) continue;
 
-      let baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
-      let itemKey = baseKey;
-      let dup = 2;
-      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
-      seenKeys.add(itemKey);
+      const baseKey = `${normalizeKeySegment(subGroup)}|${normalizeKeySegment(currentSection)}|${normalizeKeySegment(name)}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, name);
 
       sortOrder += 1;
       items.push({
@@ -707,6 +756,21 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
 
       if (/người lập|giám đốc|制表/i.test(`${col0} ${rawProd}`)) continue;
 
+      if (
+        isErrorCell(row[basePriceCol]) ||
+        isErrorCell(row[leaderCol]) ||
+        isErrorCell(row[workerCol]) ||
+        isErrorCell(row[sellCol])
+      ) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel tại dòng ${r + 1}${rawProd || lastProductName ? `: ${rawProd || lastProductName}` : ''}.`,
+        });
+        continue;
+      }
+
       if (basePrice === null && workerPrice === null && sellPrice === null) {
         const text = [col0, rawProd, spec].filter(Boolean).join(' ').trim();
         if (text.length >= 12) {
@@ -723,11 +787,8 @@ function parseCatManh(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
 
       const { subGroup, section } = classifyCatManhGroup(productName);
       const fullSpec = spec ? `Khổ ${spec} cm` : '';
-      let baseKey = `CAT_MANH|${normalizeKeySegment(productName)}|${normalizeKeySegment(spec || 'DEFAULT')}`;
-      let itemKey = baseKey;
-      let dup = 2;
-      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
-      seenKeys.add(itemKey);
+      const baseKey = `CAT_MANH|${normalizeKeySegment(productName)}|${normalizeKeySegment(spec || 'DEFAULT')}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, `${productName}${fullSpec ? ` (${fullSpec})` : ''}`);
 
       sortOrder += 1;
       items.push({
@@ -828,6 +889,21 @@ function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
 
       if (/người lập|quản lý|người duyệt|制表/i.test(`${col0} ${name}`)) continue;
 
+      if (
+        isErrorCell(row[baseCol]) ||
+        isErrorCell(row[leaderCol]) ||
+        isErrorCell(row[workerCol]) ||
+        isErrorCell(row[sellCol])
+      ) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel tại dòng ${r + 1}${name ? `: ${name}` : ''}.`,
+        });
+        continue;
+      }
+
       if (basePrice === null && workerPrice === null && sellPrice === null) {
         const text = [col0, name].filter(Boolean).join(' ').trim();
         if (/các loại khác|其他的工段/i.test(text)) {
@@ -840,11 +916,8 @@ function parseCatQuai(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResult
 
       if (!name) continue;
       const { subGroup, section } = classifyCatQuaiGroup(name, currentSection);
-      let baseKey = `CAT_QUAI|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(name)}`;
-      let itemKey = baseKey;
-      let dup = 2;
-      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
-      seenKeys.add(itemKey);
+      const baseKey = `CAT_QUAI|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(name)}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, name);
 
       const unit = /giờ/i.test(name) ? 'đ/giờ' : 'đ/cái';
       sortOrder += 1;
@@ -919,6 +992,7 @@ function parseThungCarton(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
     if (formulaLine) {
       notes.push({ sub_group: sheetName.trim(), note_text: formulaLine, sort_order: 1 });
     }
+    const seenKeys = new Set<string>();
 
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r] ?? [];
@@ -935,7 +1009,13 @@ function parseThungCarton(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
       const labor = cellNum(row[10]);
       const totalPerBag = cellNum(row[15]);
 
-      if (isErrorCell(row[9]) || isErrorCell(row[15]) || (row[8] === 'x')) {
+      if (
+        isErrorCell(row[7]) ||
+        isErrorCell(row[9]) ||
+        isErrorCell(row[10]) ||
+        isErrorCell(row[15]) ||
+        row[8] === 'x'
+      ) {
         warnings.push({
           sheet: sheetName,
           row: r + 1,
@@ -956,10 +1036,12 @@ function parseThungCarton(wb: XLSX.WorkBook, filename: string): ParsedWorkbookRe
       }
 
       const spec = `${w ?? '?'}m × ${l ?? '?'}m × ${h ?? '?'}m (${m2 ? m2.toFixed(3) : '?'} m²)`;
+      const baseKey = `CARTON_${normalizeKeySegment(sheetName)}|${normalizeKeySegment(pcLabel)}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, `Thùng ${pcLabel}`);
       sortOrder += 1;
       items.push({
         category_code: 'thung_carton',
-        item_key: `CARTON_${normalizeKeySegment(sheetName)}|${normalizeKeySegment(pcLabel)}`,
+        item_key: itemKey,
         sub_group: `Thùng Carton ${sheetName.trim()}`,
         section: 'Đóng gói thùng carton',
         item_code: stt,
@@ -1014,6 +1096,7 @@ function parseChiPhiXNK(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResu
     parsedSheets.push(sheetName);
 
     let currentGroup = 'AIR SHIPMENT';
+    const seenKeys = new Set<string>();
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r] ?? [];
       const col0 = cellSingleLine(row[0]);
@@ -1030,15 +1113,26 @@ function parseChiPhiXNK(wb: XLSX.WorkBook, filename: string): ParsedWorkbookResu
 
       const currency = cellSingleLine(row[2]) || 'USD';
       const rawFee = row[3];
+      if (isErrorCell(rawFee)) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Lỗi công thức Excel tại dòng ${r + 1} (${col1}): ${cellStr(rawFee)}.`,
+        });
+        continue;
+      }
       const feeNum = cellNum(rawFee);
       const feeText = feeNum === null ? cellSingleLine(rawFee) : '';
       const unit = cellSingleLine(row[4]) || 'per shipment';
       const note = [feeText, cellSingleLine(row[5])].filter(Boolean).join(' · ');
 
+      const baseKey = `XNK|${normalizeKeySegment(currentGroup)}|${normalizeKeySegment(col1)}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, col1);
       sortOrder += 1;
       items.push({
         category_code: 'chi_phi_xnk',
-        item_key: `XNK|${normalizeKeySegment(currentGroup)}|${normalizeKeySegment(col1)}`,
+        item_key: itemKey,
         sub_group: currentGroup,
         section: currentGroup,
         item_code: col0,
@@ -1131,6 +1225,10 @@ function parseStandardTemplate(
       let secondaryLabel = '';
       let note = '';
 
+      let rawWorker: unknown = null;
+      let rawSell: unknown = null;
+      let rawSecondary: unknown = null;
+
       if (is11Col) {
         subGroup = cellSingleLine(row[0]) || sheetName.trim();
         section = cellSingleLine(row[1]) || subGroup;
@@ -1138,9 +1236,12 @@ function parseStandardTemplate(
         itemName = cellSingleLine(row[3]);
         spec = cellSingleLine(row[4]);
         unit = cellSingleLine(row[5]) || 'đ/kg';
-        workerPrice = cellPrice(row[6]);
-        sellPrice = cellPrice(row[7]);
-        secondaryPrice = cellPrice(row[8]);
+        rawWorker = row[6];
+        rawSell = row[7];
+        rawSecondary = row[8];
+        workerPrice = cellPrice(rawWorker);
+        sellPrice = cellPrice(rawSell);
+        secondaryPrice = cellPrice(rawSecondary);
         secondaryLabel = cellSingleLine(row[9]);
         note = cellSingleLine(row[10]);
       } else {
@@ -1150,13 +1251,37 @@ function parseStandardTemplate(
         itemName = cellSingleLine(row[2]);
         spec = cellSingleLine(row[3]);
         unit = cellSingleLine(row[4]) || 'đ/kg';
-        sellPrice = cellPrice(row[5]);
-        secondaryPrice = cellPrice(row[6]);
+        rawSell = row[5];
+        rawSecondary = row[6];
+        sellPrice = cellPrice(rawSell);
+        secondaryPrice = cellPrice(rawSecondary);
         secondaryLabel = cellSingleLine(row[7]);
         note = cellSingleLine(row[8]);
       }
 
       if (!itemName) continue;
+      if (isErrorCell(rawWorker) || isErrorCell(rawSell) || isErrorCell(rawSecondary)) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Dòng ${r + 1} (${itemName}) bị lỗi công thức Excel ở cột đơn giá — đã bỏ qua.`,
+        });
+        continue;
+      }
+      if (
+        hasInvalidPriceText(rawWorker, workerPrice) ||
+        hasInvalidPriceText(rawSell, sellPrice) ||
+        hasInvalidPriceText(rawSecondary, secondaryPrice)
+      ) {
+        warnings.push({
+          sheet: sheetName,
+          row: r + 1,
+          level: 'error',
+          message: `Dòng ${r + 1} (${itemName}) có ô đơn giá không phải số hợp lệ — hãy kiểm tra lại trong Excel.`,
+        });
+        continue;
+      }
       if (sellPrice === null && secondaryPrice === null && workerPrice === null) {
         warnings.push({
           sheet: sheetName,
@@ -1167,11 +1292,8 @@ function parseStandardTemplate(
         continue;
       }
 
-      let baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(section)}|${normalizeKeySegment(itemName)}|${normalizeKeySegment(spec || 'STD')}`;
-      let itemKey = baseKey;
-      let dup = 2;
-      while (seenKeys.has(itemKey)) itemKey = `${baseKey}_${dup++}`;
-      seenKeys.add(itemKey);
+      const baseKey = `${normalizeKeySegment(categoryCode)}|${normalizeKeySegment(subGroup)}|${normalizeKeySegment(section)}|${normalizeKeySegment(itemName)}|${normalizeKeySegment(spec || 'STD')}`;
+      const itemKey = dedupeItemKey(baseKey, seenKeys, warnings, sheetName, r + 1, itemName);
 
       sortOrder += 1;
       items.push({

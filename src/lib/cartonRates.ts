@@ -37,3 +37,82 @@ export function laborFormula(tier: LaborTier): string {
 export function findLaborTier(tiers: LaborTier[], pcs: number): LaborTier | null {
   return tiers.find((t) => t.maxPcs === null || pcs <= t.maxPcs) ?? null;
 }
+
+export interface CartonCalcInput {
+  rawW: number;
+  rawL: number;
+  rawH: number;
+  unitMode: 'm' | 'cm';
+  pcs: number;
+  pricePerM2: number;
+  vatPct: number;
+  tapeFee: number;
+  laborTiers: LaborTier[];
+  /** Explicit override in VND/box (0 is valid). Pass null to use automatic tier. */
+  manualLabor: number | null;
+}
+
+export interface CartonCalcResult {
+  wM: number;
+  lM: number;
+  hM: number;
+  pcs: number;
+  m2: number;
+  pricePerM2: number;
+  vatPct: number;
+  tapeFee: number;
+  boxNoVat: number;
+  boxWithVat: number;
+  tier: LaborTier | null;
+  isManualLabor: boolean;
+  laborFee: number;
+  totalBox: number;
+  packPerBag: number;
+  totalPerBag: number;
+  looksLikeCmInMeters: boolean;
+}
+
+/** Exact Khải Thừa carton formula: m² = ((R + D) × 2 + 0.05) × (R + C) */
+export function calculateCartonCost(input: CartonCalcInput): CartonCalcResult | null {
+  const { rawW, rawL, rawH, unitMode, pcs, pricePerM2, laborTiers, manualLabor } = input;
+  if (rawW <= 0 || rawL <= 0 || rawH <= 0 || pcs <= 0 || pricePerM2 <= 0) return null;
+
+  const vatPct = Math.max(0, Number.isFinite(input.vatPct) ? input.vatPct : 0);
+  const tapeFee = Math.max(0, Number.isFinite(input.tapeFee) ? input.tapeFee : 0);
+  const div = unitMode === 'cm' ? 100 : 1;
+  const wM = rawW / div;
+  const lM = rawL / div;
+  const hM = rawH / div;
+
+  const m2 = ((wM + lM) * 2 + 0.05) * (wM + hM);
+  const boxNoVat = m2 * pricePerM2;
+  const boxWithVat = boxNoVat * (1 + vatPct / 100);
+  const tier = findLaborTier(laborTiers, pcs);
+  const validManual = manualLabor !== null && Number.isFinite(manualLabor) && manualLabor >= 0 ? manualLabor : null;
+  const laborFee = validManual ?? (tier ? laborCost(tier) : null);
+  if (laborFee === null) return null;
+
+  const totalBox = boxWithVat + laborFee;
+  const packPerBag = totalBox / pcs;
+  const totalPerBag = packPerBag + tapeFee;
+
+  return {
+    wM,
+    lM,
+    hM,
+    pcs,
+    m2,
+    pricePerM2,
+    vatPct,
+    tapeFee,
+    boxNoVat,
+    boxWithVat,
+    tier,
+    isManualLabor: validManual !== null,
+    laborFee,
+    totalBox,
+    packPerBag,
+    totalPerBag,
+    looksLikeCmInMeters: unitMode === 'm' && (rawW > 3 || rawL > 3 || rawH > 3),
+  };
+}

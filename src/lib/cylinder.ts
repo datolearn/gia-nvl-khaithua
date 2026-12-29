@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import type { CylinderOrder, CylinderRole, CylinderStatus } from '@/types';
 import { formatDateVN, formatMoney, removeVietnameseTones, todayIso } from './text';
 
@@ -185,14 +186,85 @@ export function cylinderAlerts(
       else if (old && old.status !== 'cancelled' && o.status === 'cancelled') alerts.push(`Đơn trục in ${o.name} đã bị hủy`);
       else if (old?.status === 'cancelled' && o.status === 'new') alerts.push(`Đơn trục in ${o.name} được mở lại`);
     } else if (!old) {
-      if (role === 'owner' && o.created_by !== userId) {
+      if (role === 'owner' && o.created_by !== userId && o.status === 'new') {
         alerts.push(`Đơn đặt trục in mới: ${o.name}, ${senderLabel(o)} gửi`);
       }
+    } else if (role === 'owner' && o.created_by !== userId && o.revision > old.revision) {
+      alerts.push(`Đơn trục in ${o.name} (${senderLabel(o)}) vừa được sửa, hãy xem lại`);
+    } else if (role === 'owner' && o.created_by !== userId && old.status !== 'cancelled' && o.status === 'cancelled') {
+      alerts.push(`Đơn trục in ${o.name} (${senderLabel(o)}) đã bị hủy`);
+    } else if (role === 'owner' && o.created_by !== userId && old.status === 'cancelled' && o.status === 'new') {
+      alerts.push(`Đơn trục in ${o.name} (${senderLabel(o)}) được mở lại`);
     } else if (o.revision === old.revision && o.status !== old.status) {
       alerts.push(`Trục in ${o.name}: ${CYLINDER_STATUS[o.status].label}`);
     }
   }
   return alerts;
+}
+
+export const CYLINDER_EXPORT_HEADERS = [
+  'Số đơn',
+  'Tên mẫu',
+  'Người gửi',
+  'Kích thước (cm)',
+  'Cấu trúc',
+  'Gấp miệng (cm)',
+  'Khoảng cách 2 quai (cm)',
+  'Màng in',
+  'Túi mẫu',
+  'Số màu',
+  'Mã màu in',
+  'Công ty xuất HĐ',
+  'Trạng thái',
+  'Ngày gửi',
+  'Ngày cần trục',
+  'Ghi chú',
+] as const;
+
+export function buildCylinderExportRows(orders: CylinderOrder[]): Array<Array<string | number>> {
+  return orders.map((o) => [
+    o.order_no,
+    o.name,
+    senderLabel(o),
+    formatBagSize(o),
+    o.structure,
+    o.mouth_fold_cm ?? '',
+    o.handle_gap_cm ?? '',
+    o.film,
+    o.has_sample ? 'Có' : 'Không',
+    o.colors.length,
+    o.colors.join(', '),
+    o.invoice_company,
+    CYLINDER_STATUS[o.status].label,
+    o.created_at ? formatDateVN(o.created_at) : '',
+    o.needed_by ? formatDateVN(o.needed_by) : '',
+    o.note,
+  ]);
+}
+
+export function exportCylinderOrdersExcel(orders: CylinderOrder[], today = todayIso()): void {
+  const ws = XLSX.utils.aoa_to_sheet([[...CYLINDER_EXPORT_HEADERS], ...buildCylinderExportRows(orders)]);
+  ws['!cols'] = [
+    { wch: 8 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 18 },
+    { wch: 20 },
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 10 },
+    { wch: 8 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 13 },
+    { wch: 28 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Dat_Truc_In');
+  XLSX.writeFile(wb, `Dat_Truc_In_${today}.xlsx`);
 }
 
 /** Messages raised by our own database rules are already in Vietnamese; the rest are not for users. */
