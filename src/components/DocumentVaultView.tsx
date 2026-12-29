@@ -22,6 +22,8 @@ import { formatDateVN, formatFileSize, removeVietnameseTones } from '@/lib/text'
 interface DocumentVaultViewProps {
   documents: PriceDocument[];
   isOffline?: boolean;
+  initialDoc?: PriceDocument | null;
+  onConsumedInitialDoc?: () => void;
 }
 
 const DOC_GROUP_META: Record<DocGroup | 'ALL', { label: string; color: string }> = {
@@ -32,7 +34,12 @@ const DOC_GROUP_META: Record<DocGroup | 'ALL', { label: string; color: string }>
   tham_khao: { label: 'Tham khảo (Carton, LCL/Air)', color: 'bg-purple-50 text-purple-700' },
 };
 
-export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents, isOffline = false }) => {
+export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
+  documents,
+  isOffline = false,
+  initialDoc = null,
+  onConsumedInitialDoc,
+}) => {
   const [group, setGroup] = useState<DocGroup | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
   const [activeDoc, setActiveDoc] = useState<PriceDocument | null>(null);
@@ -133,6 +140,15 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({ documents,
       }
     }
   };
+
+  useEffect(() => {
+    if (!initialDoc) return;
+    setGroup('ALL');
+    setQuery('');
+    void handleOpenDoc(initialDoc);
+    onConsumedInitialDoc?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDoc]);
 
   const renderIcon = (type: PriceDocument['file_type']) => {
     if (type === 'image') return <ImageIcon className="w-5 h-5 text-purple-600" />;

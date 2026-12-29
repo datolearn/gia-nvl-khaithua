@@ -23,12 +23,20 @@ import {
   Scissors,
   Package,
   Calculator,
+  FileText,
 } from 'lucide-react';
-import type { PriceCategory, PriceItem, PriceNote, PriceVersion } from '@/types';
+import type { PriceCategory, PriceDocument, PriceItem, PriceNote, PriceVersion } from '@/types';
 import { ManhMatrix } from '@/components/ManhMatrix';
 import { commonUnit, groupPath } from '@/lib/priceGroups';
 import { searchItems } from '@/lib/search';
-import { addRecentItem, loadManhView, loadRecentItems, saveManhView, type ManhView } from '@/lib/viewPrefs';
+import {
+  addRecentItem,
+  clearRecentCategory,
+  loadManhView,
+  loadRecentItems,
+  saveManhView,
+  type ManhView,
+} from '@/lib/viewPrefs';
 import { formatCopyText, formatWorkerCopyText, type CopyContext } from '@/lib/priceText';
 import { formatDateVN, formatMoney, formatPct } from '@/lib/text';
 import { CartonCalculatorPanel } from '@/components/CartonCalculatorPanel';
@@ -43,11 +51,13 @@ interface LookupViewProps {
   itemsByVersion: Record<string, PriceItem[]>;
   notesByVersion: Record<string, PriceNote[]>;
   cartonRates: CartonRates | null;
+  documents?: PriceDocument[];
   isOffline?: boolean;
   selectedCategoryCode: string;
   onSelectCategory: (code: string) => void;
   onLoadVersionData: (versionId: string) => Promise<void>;
   onOpenHistory: (item: PriceItem) => void;
+  onOpenDocument?: (doc: PriceDocument) => void;
 }
 
 const GROUP_THEME: Record<
@@ -107,7 +117,6 @@ const GROUP_THEME: Record<
 
 const QUICK_HINTS: Record<string, string[]> = {
   manh_xk: ['XXA 70 50', 'Trắng trong 65', 'NB+ 80', 'XA 75 40', 'DA 70'],
-  manh_tb: ['70 50', '80 60', '90 45', '100 55'],
   may_tui_nm: ['Dập quai', 'May miệng', 'Viền', 'Gấp túi', 'Tem'],
   may_tui_ngoai: ['Túi lạnh', 'Khóa nắp', 'May quai', 'Viền', 'Gấp túi'],
   cat_manh: ['Thân túi', 'Đáy, sườn', 'Manh khóa', 'Dập nhiệt', 'Sang dấu'],
@@ -134,11 +143,13 @@ export const LookupView: React.FC<LookupViewProps> = ({
   itemsByVersion,
   notesByVersion,
   cartonRates,
+  documents,
   isOffline = false,
   selectedCategoryCode,
   onSelectCategory,
   onLoadVersionData,
   onOpenHistory,
+  onOpenDocument,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // A laptop screen starts in the denser layout, otherwise only a handful of prices fit
@@ -483,6 +494,17 @@ export const LookupView: React.FC<LookupViewProps> = ({
     return m;
   }, [categories]);
 
+  const categoryDocs = useMemo(() => {
+    if (!documents || !selectedCategory || searchAllCategories) return [];
+    return documents
+      .filter((d) => d.category_code === selectedCategory.code)
+      .sort((a, b) => {
+        const dCmp = (b.effective_date || '').localeCompare(a.effective_date || '');
+        return dCmp !== 0 ? dCmp : (b.created_at || '').localeCompare(a.created_at || '');
+      });
+  }, [documents, selectedCategory, searchAllCategories]);
+  const latestCategoryDoc = categoryDocs[0] ?? null;
+
   const pathOf = useCallback(
     (item: PriceItem) =>
       groupPath(item, searchAllCategories ? categoryNameMap[item.category_code]?.split(' (')[0] ?? item.category_code : null, item.gsm === null),
@@ -526,6 +548,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
 
   const rememberItem = (item: PriceItem) =>
     setRecentItems((prev) => addRecentItem(prev, item.category_code, item.item_key));
+
+  const clearCurrentRecent = () => {
+    if (!selectedCategory) return;
+    setRecentItems((prev) => clearRecentCategory(prev, selectedCategory.code));
+  };
 
   const openHistory = (item: PriceItem) => {
     rememberItem(item);
@@ -738,6 +765,20 @@ export const LookupView: React.FC<LookupViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {!searchAllCategories && latestCategoryDoc && onOpenDocument && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDocument(latestCategoryDoc)}
+                  title={`Xem bản gốc: ${latestCategoryDoc.title} (Hiệu lực ${formatDateVN(latestCategoryDoc.effective_date)})${
+                    categoryDocs.length > 1 ? ` · Có ${categoryDocs.length} tài liệu gắn mục này` : ''
+                  }`}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Bản gốc{categoryDocs.length > 1 ? ` (${categoryDocs.length})` : ''}</span>
+                </button>
+              )}
+
               <button
                 onClick={() => setCompact((v) => !v)}
                 title={compact ? 'Chuyển sang chế độ hiển thị thoáng' : 'Chuyển sang chế độ gọn (xem nhiều dòng hơn)'}
@@ -848,6 +889,14 @@ export const LookupView: React.FC<LookupViewProps> = ({
                       <strong className="tabular-nums">{formatMoney(item.sell_price, item.currency)}</strong>
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={clearCurrentRecent}
+                    title="Xóa lịch sử vừa tra của danh mục này"
+                    className="px-1.5 py-0.5 rounded text-[11.5px] font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                  >
+                    Xóa
+                  </button>
                   <span className="w-px h-4 bg-slate-300 mx-1" />
                 </>
               )}
@@ -1164,43 +1213,84 @@ export const LookupView: React.FC<LookupViewProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     {sectionOptions.length > 1 && (
                       <>
-                        <span className="text-[12px] font-semibold text-slate-600 mr-0.5">Mục gia công:</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedSection('ALL')}
-                          className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                            selectedSection === 'ALL'
-                              ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
-                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          Tất cả mục
-                        </button>
-                        {sectionOptions.map((sec) => (
-                          <button
-                            key={sec.name}
-                            type="button"
-                            onClick={() => setSelectedSection(sec.name)}
-                            className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                              selectedSection === sec.name
-                                ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
-                          >
-                            {sec.name} <span className="opacity-60">({sec.count})</span>
-                          </button>
-                        ))}
+                        <span className="text-[12px] font-semibold text-slate-600 mr-0.5 shrink-0">Mục gia công:</span>
+                        {sectionOptions.length > 4 || selectedSubGroup === 'ALL' ? (
+                          <>
+                            <select
+                              aria-label="Lọc theo mục gia công"
+                              title={
+                                selectedSection === 'ALL'
+                                  ? `Tất cả mục (${sectionOptions.length} mục)`
+                                  : selectedSection
+                              }
+                              value={selectedSection}
+                              onChange={(e) => setSelectedSection(e.target.value)}
+                              className={`text-[12.5px] rounded-lg px-2.5 py-1 border max-w-[440px] focus:outline-none focus:border-indigo-500 cursor-pointer truncate ${
+                                selectedSection !== 'ALL'
+                                  ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-semibold'
+                                  : 'bg-white border-slate-300 text-slate-700 font-medium'
+                              }`}
+                            >
+                              <option value="ALL">Tất cả mục ({sectionOptions.length} mục)</option>
+                              {sectionOptions.map((sec) => (
+                                <option key={sec.name} value={sec.name}>
+                                  {sec.name} ({sec.count})
+                                </option>
+                              ))}
+                            </select>
+                            {selectedSection !== 'ALL' && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSection('ALL')}
+                                title="Bỏ lọc Mục gia công (giữ nguyên Phân loại đang chọn)"
+                                aria-label="Bỏ lọc mục gia công"
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-indigo-100 text-indigo-800 hover:bg-rose-100 hover:text-rose-700 transition cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSection('ALL')}
+                              className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer shrink-0 ${
+                                selectedSection === 'ALL'
+                                  ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              Tất cả mục
+                            </button>
+                            {sectionOptions.map((sec) => (
+                              <button
+                                key={sec.name}
+                                type="button"
+                                title={`${sec.name} (${sec.count})`}
+                                onClick={() => setSelectedSection(sec.name)}
+                                className={`px-2 py-0.5 rounded-full text-[12.5px] font-medium border transition cursor-pointer max-w-[260px] truncate ${
+                                  selectedSection === sec.name
+                                    ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                {sec.name} <span className="opacity-60">({sec.count})</span>
+                              </button>
+                            ))}
+                          </>
+                        )}
                       </>
                     )}
                     {hasActiveFilters && (
                       <button
                         onClick={resetAllFilters}
-                        className="text-xs font-semibold text-blue-700 hover:underline px-1 cursor-pointer"
+                        className="text-xs font-semibold text-blue-700 hover:underline px-1 cursor-pointer shrink-0"
                       >
                         Đặt lại
                       </button>
                     )}
-                    <div className="ml-auto text-xs text-slate-500">
+                    <div className="ml-auto text-xs text-slate-500 shrink-0">
                       <strong className="text-slate-800">{filteredItems.length.toLocaleString('vi-VN')}</strong> dòng
                     </div>
                   </div>
@@ -1507,8 +1597,8 @@ export const LookupView: React.FC<LookupViewProps> = ({
             />
           ) : (
             <div
-              className={`bg-white rounded-xl border border-slate-300 min-w-fit ${
-                showManhLayout ? 'max-w-[920px]' : 'w-full max-w-[1520px]'
+              className={`bg-white rounded-xl border border-slate-300 w-fit max-w-full ${
+                showManhLayout ? '' : 'min-w-[680px]'
               }`}
             >
               {/* No overflow wrapper here: it would stop the header from sticking while scrolling */}
@@ -1522,6 +1612,11 @@ export const LookupView: React.FC<LookupViewProps> = ({
                 onSort={toggleSort}
                 compact={compact}
                 copiedKey={copiedKey}
+                categoryLabelOf={
+                  searchAllCategories
+                    ? (it) => categoryNameMap[it.category_code]?.split(' (')[0] ?? it.category_code
+                    : undefined
+                }
                 onCopy={(item, price) => handleCopyItem(item, undefined, price)}
                 onOpen={openHistory}
               />

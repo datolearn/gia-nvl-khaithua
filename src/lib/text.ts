@@ -1,3 +1,5 @@
+import type { CategoryGroupType, DocGroup } from '@/types';
+
 export const INTERNAL_LOGIN_DOMAIN = 'khaithua.vn';
 
 /**
@@ -133,4 +135,17 @@ export function extractDateFromText(text: string): string | null {
     }
   }
   return null;
+}
+
+export function categoryGroupToDocGroup(groupType?: CategoryGroupType | null): DocGroup {
+  if (groupType === 'gia_cong') return 'gia_cong';
+  if (groupType === 'tham_khao') return 'tham_khao';
+  return 'manh_nvl';
+}
+
+export function buildVaultDocTitle(categoryName: string, versionLabel: string): string {
+  const c = categoryName.trim();
+  const v = versionLabel.trim();
+  if (c && v) return `${c} — ${v}`;
+  return c || v;
 }

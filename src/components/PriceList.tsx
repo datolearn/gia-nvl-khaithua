@@ -23,6 +23,8 @@ interface PriceListProps {
   compact: boolean;
   /** `category|item_key`, with `|cn` appended for the worker price */
   copiedKey: string | null;
+  /** Shown as a badge on each row when searching across all categories */
+  categoryLabelOf?: (item: PriceItem) => string;
   onCopy: (item: PriceItem, price: 'sell' | 'worker') => void;
   onOpen: (item: PriceItem) => void;
 }
@@ -49,6 +51,7 @@ export const PriceList: React.FC<PriceListProps> = ({
   onSort,
   compact,
   copiedKey,
+  categoryLabelOf,
   onCopy,
   onOpen,
 }) => {
@@ -72,7 +75,7 @@ export const PriceList: React.FC<PriceListProps> = ({
   const sections: PriceGroup[] = groups ? takeRows(groups, limit) : [{ key: '', path: [], items: items.slice(0, limit) }];
   const columnCount =
     (isManh ? (groups ? 2 : 3) : 1) + 1 + (unit ? 0 : 1) + Number(has.worker) + Number(has.leader) + Number(has.secondary) + Number(has.change) + 1;
-  const pad = compact ? 'py-1.5 px-3' : 'py-2.5 px-3';
+  const pad = compact ? 'py-1.5 px-2.5' : 'py-2 px-3';
 
   const sortableHeader = (field: SortField, label: React.ReactNode, cls = '') => (
     <th
@@ -82,7 +85,7 @@ export const PriceList: React.FC<PriceListProps> = ({
       <button
         type="button"
         onClick={() => onSort(field)}
-        className="w-full px-3 py-2 font-bold text-[13px] text-inherit [text-align:inherit] cursor-pointer hover:underline"
+        className="w-full px-2.5 py-2 font-bold text-[13px] text-inherit [text-align:inherit] cursor-pointer hover:underline"
       >
         {label}
         {sortField !== field ? (
@@ -101,6 +104,7 @@ export const PriceList: React.FC<PriceListProps> = ({
     const copied = copiedKey === rowKey;
     const workerCopied = copiedKey === `${rowKey}|cn`;
     const variant = mainPriceLabel(item);
+    const subPath = !groups ? (categoryLabelOf ? pathOf(item).slice(1) : pathOf(item)) : [];
     return (
       <tr
         key={item.id ?? `${rowKey}_${idx}`}
@@ -115,10 +119,17 @@ export const PriceList: React.FC<PriceListProps> = ({
           </>
         ) : (
           <td className={`${pad} min-w-[260px]`}>
-            <div className="text-[14.5px] font-semibold text-slate-900 leading-snug break-words">{item.item_name}</div>
-            {(!groups || (item.spec && !item.item_name.includes(item.spec)) || item.note) && (
+            <div className="text-[14.5px] font-semibold text-slate-900 leading-snug break-words">
+              {categoryLabelOf && (
+                <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[11px] font-bold align-middle">
+                  {categoryLabelOf(item)}
+                </span>
+              )}
+              <span className="align-middle">{item.item_name}</span>
+            </div>
+            {(subPath.length > 0 || (item.spec && !item.item_name.includes(item.spec)) || item.note) && (
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-snug">
-                {!groups && <span className="text-slate-500 font-medium">{pathOf(item).join(' › ')}</span>}
+                {subPath.length > 0 && <span className="text-slate-500 font-medium">{subPath.join(' › ')}</span>}
                 {item.spec && !item.item_name.includes(item.spec) && (
                   <span className="text-slate-600">{item.spec}</span>
                 )}
@@ -216,19 +227,19 @@ export const PriceList: React.FC<PriceListProps> = ({
   };
 
   return (
-    <table className="w-full border-separate border-spacing-0">
+    <table className={`${isManh ? 'w-auto' : 'w-full'} border-separate border-spacing-0`}>
       <thead className="sticky top-0 z-20 bg-slate-200 text-slate-800 text-[13px]">
         <tr className="[&>th]:border-b [&>th]:border-slate-300 [&>th:first-child]:rounded-tl-xl [&>th:last-child]:rounded-tr-xl">
           {isManh ? (
             <>
-              {!groups && <th className="px-3 py-2 text-left font-bold">Loại manh</th>}
+              {!groups && <th className="px-2.5 py-2 text-left font-bold whitespace-nowrap">Loại manh</th>}
               {sortableHeader('gsm', 'Định lượng (g/m²)', 'text-right')}
               {sortableHeader('width_cm', 'Khổ rộng (cm)', 'text-right')}
             </>
           ) : (
-            <th className="px-3 py-2 text-left font-bold w-full">Tên hạng mục / Công đoạn</th>
+            <th className="px-3 py-2 text-left font-bold min-w-[260px]">Tên hạng mục / Công đoạn</th>
           )}
-          {sortableHeader('sell_price', <>Giá bán{unit && ` (${unit})`}</>, 'text-right bg-blue-700 text-white min-w-[140px]')}
+          {sortableHeader('sell_price', <>Giá bán{unit && ` (${unit})`}</>, 'text-right bg-blue-700 text-white min-w-[116px]')}
           {!unit && <th className="px-3 py-2 text-left font-bold whitespace-nowrap">Đơn vị</th>}
           {has.secondary && <th className="px-3 py-2 text-right font-bold whitespace-nowrap">{secondaryTitle}</th>}
           {has.worker && sortableHeader('worker_price', 'Giá CN', 'text-right')}

@@ -97,6 +97,7 @@ export const App: React.FC = () => {
   const [updateCheckSignal, setUpdateCheckSignal] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [historyItem, setHistoryItem] = useState<PriceItem | null>(null);
+  const [requestedDoc, setRequestedDoc] = useState<PriceDocument | null>(null);
   const [welcomeWish, setWelcomeWish] = useState<string | null>(() => getWelcomeWish());
   const [goodbyeWish, setGoodbyeWish] = useState<string | null>(null);
   const [aboutModal, setAboutModal] = useState<{ open: boolean; easterEgg: boolean }>({
@@ -527,6 +528,11 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleJumpToDocument = useCallback((doc: PriceDocument) => {
+    setRequestedDoc(doc);
+    setActiveTab('documents');
+  }, []);
+
   const handleLogout = async () => {
     await clearOfflineSnapshot();
     await supabase.auth.signOut();
@@ -536,6 +542,7 @@ export const App: React.FC = () => {
     setItemsByVersion({});
     setNotesByVersion({});
     setDocuments([]);
+    setRequestedDoc(null);
     setCartonRates(null);
     setLastSyncedAt(null);
     setIsOffline(false);
@@ -854,15 +861,24 @@ export const App: React.FC = () => {
             itemsByVersion={itemsByVersion}
             notesByVersion={notesByVersion}
             cartonRates={cartonRates}
+            documents={documents}
             isOffline={isOffline}
             selectedCategoryCode={selectedCategoryCode}
             onSelectCategory={setSelectedCategoryCode}
             onLoadVersionData={handleLoadVersionData}
             onOpenHistory={setHistoryItem}
+            onOpenDocument={handleJumpToDocument}
           />
         )}
 
-        {tab === 'documents' && <DocumentVaultView documents={documents} isOffline={isOffline} />}
+        {tab === 'documents' && (
+          <DocumentVaultView
+            documents={documents}
+            isOffline={isOffline}
+            initialDoc={requestedDoc}
+            onConsumedInitialDoc={() => setRequestedDoc(null)}
+          />
+        )}
 
         {tab === 'orders' && (
           <SaleOrdersView

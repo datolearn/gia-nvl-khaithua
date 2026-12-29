@@ -6,6 +6,7 @@ import { buildStandardExcelWorkbook } from '../src/lib/excelTemplates';
 import { formatCopyText, formatWorkerCopyText, secondaryHeader } from '../src/lib/priceText';
 import { calculateCartonCost, findLaborTier, laborCost, laborFormula, type LaborTier } from '../src/lib/cartonRates';
 import { getVersionSignature, isSnapshotValid, MAX_OFFLINE_DAYS } from '../src/lib/offlineCache';
+import { addRecentItem, clearRecentCategory } from '../src/lib/viewPrefs';
 import { buildFeesFromItems, calculateShipment, docsFeeFromItems } from '../src/lib/shipmentCalc';
 import { purgeSavedPassword } from '../src/lib/savedLogin';
 import { canUsePrices, defaultTab, visibleTabs } from '../src/lib/roles';
@@ -40,7 +41,13 @@ import {
 import { itemToQuickRow, quickRowsToItems } from '../src/lib/quickEdit';
 import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
-import { buildSearchText, extractDateFromText, formatPct } from '../src/lib/text';
+import {
+  buildSearchText,
+  buildVaultDocTitle,
+  categoryGroupToDocGroup,
+  extractDateFromText,
+  formatPct,
+} from '../src/lib/text';
 import {
   addDaysIso, buildCylinderExportRows, CYLINDER_EXPORT_HEADERS, cylinderAlerts, cylinderMessage, designFileType,
   filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
@@ -989,6 +996,41 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(resBaoTh.detectedEffectiveDate, '2026-12-29');
     assert.ok(resBaoTh.items.length >= 2);
     assert.equal(resBaoTh.warnings.filter((w) => w.level === 'error').length, 0);
+  },
+
+  'categoryGroupToDocGroup and buildVaultDocTitle map price releases to vault documents cleanly'() {
+    assert.equal(categoryGroupToDocGroup('manh'), 'manh_nvl');
+    assert.equal(categoryGroupToDocGroup('nvl_phu'), 'manh_nvl');
+    assert.equal(categoryGroupToDocGroup('gia_cong'), 'gia_cong');
+    assert.equal(categoryGroupToDocGroup('tham_khao'), 'tham_khao');
+    assert.equal(categoryGroupToDocGroup(undefined), 'manh_nvl');
+    assert.equal(categoryGroupToDocGroup(null), 'manh_nvl');
+
+    assert.equal(
+      buildVaultDocTitle('  Bảng giá Quai túi  ', ' Bảng giá 29/12/2026 '),
+      'Bảng giá Quai túi — Bảng giá 29/12/2026'
+    );
+    assert.equal(buildVaultDocTitle('Bảng giá Quai túi', '  '), 'Bảng giá Quai túi');
+    assert.equal(buildVaultDocTitle('', 'Bảng giá 29/12/2026'), 'Bảng giá 29/12/2026');
+  },
+
+  'recent items deduplicate, cap at 6, and clear per category'() {
+    let state = addRecentItem({}, 'manh_xk', 'k1');
+    state = addRecentItem(state, 'manh_xk', 'k2');
+    state = addRecentItem(state, 'manh_xk', 'k3');
+    state = addRecentItem(state, 'manh_xk', 'k4');
+    state = addRecentItem(state, 'manh_xk', 'k5');
+    state = addRecentItem(state, 'manh_xk', 'k6');
+    state = addRecentItem(state, 'manh_xk', 'k7');
+    assert.deepEqual(state.manh_xk, ['k7', 'k6', 'k5', 'k4', 'k3', 'k2']);
+
+    state = addRecentItem(state, 'manh_xk', 'k4');
+    assert.deepEqual(state.manh_xk, ['k4', 'k7', 'k6', 'k5', 'k3', 'k2']);
+
+    state = addRecentItem(state, 'bao_th', 'b1');
+    const cleared = clearRecentCategory(state, 'manh_xk');
+    assert.equal('manh_xk' in cleared, false);
+    assert.deepEqual(cleared.bao_th, ['b1']);
   },
 };
 

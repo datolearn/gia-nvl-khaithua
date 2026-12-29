@@ -49,3 +49,14 @@ export function addRecentItem(recent: RecentItems, categoryCode: string, itemKey
   }
   return next;
 }
+
+export function clearRecentCategory(recent: RecentItems, categoryCode: string): RecentItems {
+  const next = { ...recent };
+  delete next[categoryCode];
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}

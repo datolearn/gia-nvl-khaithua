@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   UploadCloud,
   FileSpreadsheet,
+  FileText,
   AlertTriangle,
   CheckCircle2,
   EyeOff,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {
   DiffItemPreview,
+  DocGroup,
   ParsedWorkbookResult,
   PriceCategory,
   PriceItem,
@@ -30,9 +32,24 @@ import {
   exportDiffToExcel,
   STANDARD_TEMPLATE_CATEGORIES,
 } from '@/lib/excelTemplates';
-import { publishNewPriceVersion } from '@/lib/dataService';
+import { publishNewPriceVersion, uploadVaultDocument } from '@/lib/dataService';
 import { itemToQuickRow, quickRowsToItems, type QuickRow } from '@/lib/quickEdit';
-import { formatDateVN, formatMoney, formatPct, removeVietnameseTones, todayIso } from '@/lib/text';
+import {
+  buildVaultDocTitle,
+  categoryGroupToDocGroup,
+  formatDateVN,
+  formatMoney,
+  formatPct,
+  removeVietnameseTones,
+  todayIso,
+} from '@/lib/text';
+
+const DOC_GROUP_LABELS: Record<DocGroup, string> = {
+  manh_nvl: 'Manh & NVL',
+  gia_cong: 'Đơn giá Gia công',
+  quy_dinh: 'Quy định & Tiêu chuẩn',
+  tham_khao: 'Tham khảo (Carton, LCL/Air)',
+};
 
 interface UploadPublishTabProps {
   categories: PriceCategory[];
@@ -75,6 +92,9 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
   const [progressMsg, setProgressMsg] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [vaultWarning, setVaultWarning] = useState<string | null>(null);
+  const [saveToVault, setSaveToVault] = useState(true);
+  const [vaultTitle, setVaultTitle] = useState('');
   const [confirmedRisk, setConfirmedRisk] = useState(false);
   const [confirmedFuture, setConfirmedFuture] = useState(false);
   const [confirmedErrors, setConfirmedErrors] = useState(false);
@@ -102,6 +122,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     setSelectedFile(null);
     setParsed(null);
     setNotesText('');
+    setVaultTitle('');
+    setVaultWarning(null);
     setDiffQuery('');
     setError(null);
     setSuccessMsg(null);
@@ -112,6 +134,8 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     setMode('quick');
     setError(null);
     setSuccessMsg(null);
+    setVaultTitle('');
+    setVaultWarning(null);
     setParsed(null);
     setSelectedFile(null);
 
@@ -144,6 +168,9 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     if (!file) return;
     setError(null);
     setSuccessMsg(null);
+    setVaultWarning(null);
+    setSaveToVault(true);
+    setVaultTitle('');
     setSelectedFile(file);
 
     try {
@@ -282,6 +309,7 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
     setPublishing(true);
     setError(null);
     setSuccessMsg(null);
+    setVaultWarning(null);
     try {
       await publishNewPriceVersion({
         categoryCode,
@@ -297,15 +325,42 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
         activateImmediately,
         onProgress: setProgressMsg,
       });
+
+      let savedToVault = false;
+      if (activateImmediately && saveToVault && selectedFile) {
+        setProgressMsg('Đang lưu file gốc vào Kho Tài liệu gốc...');
+        try {
+          const title =
+            vaultTitle.trim() ||
+            buildVaultDocTitle(selectedCategory?.name ?? categoryCode, versionLabel.trim());
+          await uploadVaultDocument({
+            file: selectedFile,
+            title,
+            docGroup: categoryGroupToDocGroup(selectedCategory?.group_type),
+            categoryCode,
+            effectiveDate,
+            description: notesText.trim() || 'Tự động lưu kèm khi phát hành bảng giá',
+            userId,
+          });
+          savedToVault = true;
+        } catch (vErr) {
+          const detail = vErr instanceof Error ? vErr.message : 'Lỗi không xác định';
+          setVaultWarning(
+            `Bảng giá đã phát hành thành công, nhưng chưa lưu được file gốc vào Kho Tài liệu gốc (${detail}). Bạn có thể tải bổ sung tay ở tab "Kho Tài liệu gốc".`
+          );
+        }
+      }
+
       await onPublished(categoryCode);
       setSuccessMsg(
         activateImmediately
-          ? `Đã phát hành thành công "${versionLabel.trim()}" (${diffResult.enrichedItems.length.toLocaleString('vi-VN')} dòng) cho toàn công ty!`
+          ? `Đã phát hành thành công "${versionLabel.trim()}" (${diffResult.enrichedItems.length.toLocaleString('vi-VN')} dòng) cho toàn công ty${savedToVault ? ' và đã lưu file gốc vào Kho Tài liệu gốc' : ''}!`
           : `Đã lưu bản nháp "${versionLabel.trim()}" (${diffResult.enrichedItems.length.toLocaleString('vi-VN')} dòng). Giá hiện hành chưa đổi — vào tab "Phiên bản & Khôi phục" để kích hoạt khi đến ngày áp dụng.`
       );
       setParsed(null);
       setSelectedFile(null);
       setNotesText('');
+      setVaultTitle('');
       setProgressMsg('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Phát hành thất bại.');
@@ -391,6 +446,13 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{successMsg}</span>
+          </div>
+        )}
+
+        {vaultWarning && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>{vaultWarning}</span>
           </div>
         )}
 
@@ -963,6 +1025,43 @@ export const UploadPublishTab: React.FC<UploadPublishTabProps> = ({
                 phục. Chỉ tick vào đây nếu bạn muốn áp dụng giá mới cho nhân viên ngay từ bây giờ.
               </span>
             </label>
+          )}
+
+          {selectedFile && (
+            <div className="rounded-xl bg-blue-50/60 border border-blue-200 p-3.5 space-y-2.5">
+              <label className="flex items-start gap-3 text-sm text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveToVault}
+                  onChange={(e) => setSaveToVault(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 shrink-0"
+                />
+                <span>
+                  <span className="font-semibold inline-flex items-center gap-1.5 text-blue-900">
+                    <FileText className="w-4 h-4" />
+                    Đồng thời lưu file Excel gốc vào Kho Tài liệu gốc
+                  </span>
+                  <span className="block text-xs text-slate-600 mt-0.5">
+                    Chỉ áp dụng khi bấm <strong>Phát hành ngay</strong> (không tự lưu bản nháp). Nhóm tài liệu:{' '}
+                    <strong>{DOC_GROUP_LABELS[categoryGroupToDocGroup(selectedCategory?.group_type)]}</strong>.
+                  </span>
+                </span>
+              </label>
+              {saveToVault && (
+                <div className="pl-7">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Tiêu đề trong Kho Tài liệu gốc (để trống sẽ tự đặt)
+                  </label>
+                  <input
+                    type="text"
+                    value={vaultTitle}
+                    onChange={(e) => setVaultTitle(e.target.value)}
+                    placeholder={buildVaultDocTitle(selectedCategory?.name ?? categoryCode, versionLabel.trim())}
+                    className="w-full px-3 py-1.5 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           {/* Publish Action */}
