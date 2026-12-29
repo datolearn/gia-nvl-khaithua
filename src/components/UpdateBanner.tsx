@@ -179,8 +179,10 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({ checkSignal = 0, onC
   return (
     <div
       className={`${
-        installError ? 'bg-amber-600' : 'bg-indigo-600'
-      } text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-3 shrink-0`}
+        installError
+          ? 'bg-amber-600 border-b border-amber-500/80'
+          : 'bg-blue-700 border-b border-blue-600/80'
+      } text-white px-4 py-2 text-[12.5px] flex flex-wrap items-center justify-between gap-3 shrink-0`}
     >
       <div className="flex items-center gap-2 min-w-0">
         {installError ? (
@@ -209,7 +211,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({ checkSignal = 0, onC
           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white font-semibold disabled:opacity-70 transition cursor-pointer ${
             installError
               ? 'text-amber-800 hover:bg-amber-50'
-              : 'text-indigo-700 hover:bg-indigo-50'
+              : 'text-blue-800 hover:bg-blue-50'
           }`}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${downloading ? 'animate-spin' : ''}`} />
@@ -231,7 +233,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({ checkSignal = 0, onC
             type="button"
             onClick={() => setDismissed(true)}
             className={`p-1 rounded cursor-pointer ${
-              installError ? 'hover:bg-amber-500' : 'hover:bg-indigo-500'
+              installError ? 'hover:bg-amber-500' : 'hover:bg-blue-600'
             }`}
             title="Đóng"
           >

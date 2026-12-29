@@ -115,6 +115,7 @@ const QUICK_HINTS: Record<string, string[]> = {
   nvl_quai: ['Đỏ', 'Xanh', 'Trắng', 'Đen'],
   nvl_vkd_pe: ['LDPE', '50%', '100%'],
   nvl_opp: ['1 đến 2 màu', '3 đến 4 màu', 'màng mờ'],
+  bao_th: ['May miệng', 'May đáy', 'In bao', 'Ghép màng', 'Trục in', 'Lồng bóng'],
   thung_carton: ['12pc', '50pc', '100 pc', '200pcs'],
   chi_phi_xnk: ['AWB', 'THC', 'CFS', 'Handling'],
 };
@@ -677,33 +678,58 @@ export const LookupView: React.FC<LookupViewProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 bg-slate-50 overflow-hidden">
         {/* Top Search & Ergonomic Filter Bar */}
-        <div className="bg-white border-b border-slate-200 px-4 py-3 space-y-2.5 shrink-0">
-          {/* Row 0: Title + Sidebar Expand + Version + Density */}
+        <div className="bg-white border-b border-slate-200 px-4 py-2 space-y-2 shrink-0">
+          {/* Row 0: Title + Inline Meta + Quick Category Switcher (when sidebar collapsed) + Version + Density */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               {!sidebarOpen && (
-                <button
-                  onClick={() => setSidebarOpen(true)}
-                  title="Mở thanh danh mục"
-                  className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
-                >
-                  <PanelLeftOpen className="w-4 h-4" />
-                </button>
+                <>
+                  <button
+                    onClick={() => setSidebarOpen(true)}
+                    title="Mở thanh danh mục"
+                    className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                  >
+                    <PanelLeftOpen className="w-4 h-4" />
+                  </button>
+                  <select
+                    aria-label="Chuyển nhanh danh mục bảng giá"
+                    value={selectedCategory?.code ?? ''}
+                    onChange={(e) => {
+                      setSearchAllCategories(false);
+                      onSelectCategory(e.target.value);
+                    }}
+                    className="text-xs font-bold bg-blue-50 border border-blue-300 text-blue-900 rounded-lg px-2 py-1.5 max-w-[220px] focus:outline-none focus:border-blue-600 cursor-pointer shrink-0"
+                  >
+                    {(['manh', 'gia_cong', 'nvl_phu', 'tham_khao'] as const).map((gKey) => {
+                      const list = groupedCategories[gKey] ?? [];
+                      if (!list.length) return null;
+                      return (
+                        <optgroup key={gKey} label={GROUP_THEME[gKey].label}>
+                          {list.map((cat) => (
+                            <option key={cat.code} value={cat.code}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+                </>
               )}
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-slate-900 truncate leading-tight">
+              <div className="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 className="text-[16.5px] font-bold text-slate-900 truncate leading-tight">
                   {searchAllCategories ? 'Tìm kiếm toàn bộ bảng giá công ty' : selectedCategory?.name}
                 </h2>
                 {!searchAllCategories && currentVersion && (
-                  <p className="text-[13px] text-slate-700 mt-0.5">
-                    {isOldVersion ? 'Giá cũ, từ ' : 'Giá áp dụng từ '}
-                    <strong className={isOldVersion ? 'text-rose-700' : 'text-slate-900'}>
+                  <p className="text-[12.5px] text-slate-600 whitespace-nowrap">
+                    {isOldVersion ? 'Giá cũ, từ ' : 'Áp dụng từ '}
+                    <strong className={isOldVersion ? 'text-rose-700' : 'text-slate-800'}>
                       {formatDateVN(currentVersion.effective_date)}
                     </strong>
                     {listUnit && !isCartonCategory && (
                       <>
-                        {' · Đơn vị '}
-                        <strong className="text-slate-900">{listUnit}</strong>
+                        {' · '}
+                        <strong className="text-slate-800">{listUnit}</strong>
                       </>
                     )}
                   </p>
@@ -1355,21 +1381,21 @@ export const LookupView: React.FC<LookupViewProps> = ({
           </div>
         )}
 
-        {/* Same height as the card above, so picking a price never moves the grid under the pointer */}
+        {/* Slim hint strip when no cell is selected yet so more matrix rows fit above the fold */}
         {isMatrix && !heroItem && !versionLoading && filteredItems.length > 0 && (
-          <div className="mx-4 mt-2.5 px-4 py-2 min-h-[62px] rounded-xl bg-white border border-slate-300 text-[14px] text-slate-700 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="mx-4 mt-2 px-3.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[13px] text-slate-700 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span>
               {hasQuery ? (
                 <>
-                  Các giá khớp với từ khóa được <mark className="bg-amber-200 px-1 rounded">tô vàng</mark>. Bấm vào ô giá để xem và copy.
+                  Giá khớp được <mark className="bg-amber-200 px-1 rounded">tô vàng</mark>. Bấm chọn hoặc <strong>bấm đúp</strong> ô giá để copy ngay.
                 </>
               ) : (
                 <>
-                  <strong className="text-slate-900">Bấm vào ô giá</strong> để xem và copy, hoặc gõ loại, định lượng, khổ vào ô tìm kiếm.
+                  <strong className="text-slate-900">Bấm chọn</strong> để xem chi tiết, hoặc <strong className="text-blue-800">bấm đúp / Enter</strong> vào ô giá để copy nhanh.
                 </>
               )}
             </span>
-            <span className="text-[13px] text-slate-600 whitespace-nowrap">
+            <span className="text-[12.5px] text-slate-500 whitespace-nowrap">
               Đơn vị: đ/kg · <span className="text-rose-600">▲</span> tăng <span className="text-emerald-700">▼</span> giảm so với kỳ trước
             </span>
           </div>
@@ -1474,13 +1500,15 @@ export const LookupView: React.FC<LookupViewProps> = ({
               items={matrixItems}
               matchedKeys={matchedKeys}
               selectedKey={heroItem?.item_key ?? null}
+              copiedKey={copiedKey}
               compact={compact}
               onSelect={pickCell}
+              onQuickCopy={(item) => handleCopyItem(item)}
             />
           ) : (
             <div
               className={`bg-white rounded-xl border border-slate-300 min-w-fit ${
-                showManhLayout ? 'max-w-[760px]' : 'max-w-[1240px]'
+                showManhLayout ? 'max-w-[920px]' : 'w-full max-w-[1520px]'
               }`}
             >
               {/* No overflow wrapper here: it would stop the header from sticking while scrolling */}

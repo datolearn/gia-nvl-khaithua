@@ -525,25 +525,30 @@ export const App: React.FC = () => {
   if (booting) {
     const bootWish = welcomeWish || getWelcomeWish();
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden border border-slate-200/80 text-center">
-          <div className="bg-gradient-to-r from-[#1F3864] via-blue-800 to-indigo-700 px-6 py-5 text-white">
+      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#0B192C] via-[#13294B] to-[#0B192C] p-6">
+        <div className="w-full max-w-[440px] rounded-2xl bg-white shadow-2xl shadow-slate-950/50 overflow-hidden border border-white/15 text-center">
+          <div className="bg-gradient-to-r from-[#0F213B] via-[#173359] to-[#1D4ED8] px-6 py-5 text-white">
+            <div className="flex justify-end mb-1">
+              <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 text-[11px] font-semibold text-blue-50 font-mono">
+                {APP_VERSION}
+              </span>
+            </div>
             <div className="w-12 h-12 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3">
               <Loader2 className="w-6 h-6 animate-spin text-amber-300" />
             </div>
-            <div className="text-base font-bold">Đang đồng bộ dữ liệu KHO GIÁ NGUYÊN LIỆU...</div>
-            <div className="text-xs text-blue-100/90 mt-0.5">
-              Vui lòng đợi trong giây lát để cập nhật giá mới nhất
+            <div className="text-[15.5px] font-bold">Đang đồng bộ dữ liệu KHO GIÁ NGUYÊN LIỆU...</div>
+            <div className="text-xs text-blue-100/90 mt-1">
+              Vui lòng đợi trong giây lát để cập nhật bảng giá mới nhất
             </div>
           </div>
 
           <div className="p-6 space-y-3">
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200/90 text-left flex items-start gap-2.5">
+            <div className="p-4 rounded-xl bg-amber-50/90 border border-amber-200/80 text-left flex items-start gap-2.5">
               <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-[14px] font-bold text-slate-800 leading-relaxed">{bootWish}</p>
-                <div className="text-[11.5px] text-amber-800 flex items-center gap-1">
-                  <Coffee className="w-3 h-3" />
+                <p className="text-[13.5px] font-semibold text-slate-800 leading-relaxed">{bootWish}</p>
+                <div className="text-xs text-amber-800/90 flex items-center gap-1">
+                  <Coffee className="w-3.5 h-3.5" />
                   <span>Lời chúc từ tác giả <strong>Dan</strong></span>
                 </div>
               </div>
@@ -558,7 +563,7 @@ export const App: React.FC = () => {
   if (!profile) {
     return (
       <>
-        <LoginScreen externalError={authError} onSuccess={bootstrapSession} />
+        <LoginScreen version={APP_VERSION} externalError={authError} onSuccess={bootstrapSession} />
         {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
       </>
     );
@@ -586,7 +591,7 @@ export const App: React.FC = () => {
       )}
 
       {syncToast && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-[13px] font-semibold shadow-xl border border-slate-700 max-w-md">
+        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#0F213B]/95 text-white text-[13px] font-semibold shadow-xl border border-white/15 backdrop-blur-xs max-w-md">
           {syncToast.tone === 'ok' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           ) : (
@@ -601,62 +606,75 @@ export const App: React.FC = () => {
       {goodbyeWish && <GoodbyeOverlay message={goodbyeWish} onCloseNow={forceCloseWindow} />}
 
       {/* Top Desktop App Header */}
-      <header className="h-[60px] bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950 text-white px-5 flex items-center justify-between gap-4 shrink-0 shadow-md border-b border-slate-800">
-        <div className="flex items-center gap-6 min-w-0">
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-base tracking-tight shadow-sm">
+      <header className="h-[58px] bg-gradient-to-r from-[#0F213B] via-[#142B4D] to-[#18355E] text-white px-4 flex items-center justify-between gap-3 shrink-0 shadow-sm border-b border-white/10">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 ring-1 ring-white/20 flex items-center justify-center font-extrabold text-[15px] tracking-tight shadow-xs">
               KT
             </div>
-            {/* Extra tabs need this space on narrower windows */}
-            <div className="leading-tight hidden 2xl:block">
-              <div className="text-[15px] font-bold tracking-tight">KHO GIÁ NGUYÊN LIỆU</div>
-              <div className="text-[11px] text-slate-300">Khải Thừa Việt Nam</div>
+            <div className="leading-tight hidden xl:block">
+              <div className="text-[13.5px] font-bold tracking-tight text-white">KHO GIÁ NVL</div>
+              <div className="text-[11px] text-blue-200/80">Khải Thừa Việt Nam</div>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 whitespace-nowrap">
+          <div className="hidden xl:block w-px h-6 bg-white/15 shrink-0" />
+
+          <nav
+            aria-label="Điều hướng chính"
+            className="flex items-center gap-0.5 p-1 rounded-xl bg-white/[0.06] border border-white/10 whitespace-nowrap overflow-x-auto no-scrollbar min-w-0"
+          >
             <button
+              type="button"
               onClick={() => setActiveTab('lookup')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                 activeTab === 'lookup'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-200 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                  : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4 shrink-0" />
               Bảng giá
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('documents')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                 activeTab === 'documents'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-200 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                  : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
             >
-              <FolderOpen className="w-4 h-4" />
+              <FolderOpen className="w-4 h-4 shrink-0" />
               Tài liệu gốc
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/20 text-[11px]">
+              <span
+                className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-bold leading-none font-mono ${
+                  activeTab === 'documents'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-white/12 text-blue-100'
+                }`}
+              >
                 {documents.length}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('orders')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                 activeTab === 'orders'
-                  ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-cyan-100 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                  : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
               title="Sổ theo dõi đơn hàng cá nhân — Chỉ mình bạn thấy"
             >
-              <ClipboardList className="w-4 h-4" />
+              <ClipboardList className="w-4 h-4 shrink-0" />
               Đơn hàng
               {saleDelayCount > 0 && (
                 <span
                   title={`${saleDelayCount} đơn trễ ETD (DELAY)`}
-                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px]"
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-bold leading-none font-mono"
                 >
                   {saleDelayCount}
                 </span>
@@ -664,33 +682,35 @@ export const App: React.FC = () => {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('apal')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                 activeTab === 'apal'
-                  ? 'bg-teal-600 text-white shadow-sm'
-                  : 'text-teal-200 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                  : 'text-slate-200/90 hover:text-white hover:bg-white/10'
               }`}
               title="Cổng Booking APAL (Google Form)"
             >
-              <Ship className="w-4 h-4" />
+              <Ship className="w-4 h-4 shrink-0" />
               Booking APAL
             </button>
 
             {cylinderRole && (
               <button
+                type="button"
                 onClick={() => setActiveTab('cylinder')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                   activeTab === 'cylinder'
-                    ? 'bg-orange-600 text-white shadow-sm'
-                    : 'text-orange-200 hover:text-white hover:bg-slate-800'
+                    ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                    : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <Cylinder className="w-4 h-4" />
+                <Cylinder className="w-4 h-4 shrink-0" />
                 Đặt trục in
                 {cylinderWaiting > 0 && (
                   <span
                     title={`${cylinderWaiting} đơn chờ nhận`}
-                    className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px]"
+                    className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-bold leading-none font-mono"
                   >
                     {cylinderWaiting}
                   </span>
@@ -700,14 +720,15 @@ export const App: React.FC = () => {
 
             {profile.role === 'admin' && (
               <button
+                type="button"
                 onClick={() => setActiveTab('admin')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13px] font-bold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition cursor-pointer shrink-0 ${
                   activeTab === 'admin'
-                    ? 'bg-violet-600 text-white shadow-sm'
-                    : 'text-violet-200 hover:text-white hover:bg-slate-800'
+                    ? 'bg-blue-600 text-white shadow-xs ring-1 ring-white/20'
+                    : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <Settings className="w-4 h-4" />
+                <Settings className="w-4 h-4 shrink-0" />
                 Quản trị
               </button>
             )}
@@ -715,8 +736,9 @@ export const App: React.FC = () => {
         </div>
 
         {/* Right Controls: Sync status + User */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
+            type="button"
             onClick={() => syncAllOnline(profile.id, undefined, false)}
             disabled={syncing}
             title={
@@ -724,36 +746,38 @@ export const App: React.FC = () => {
                 ? `Đã lưu offline lúc: ${new Date(lastSyncedAt).toLocaleString('vi-VN')} — Bấm để đồng bộ bản mới nhất`
                 : 'Bấm để đồng bộ dữ liệu mới nhất'
             }
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               isOffline
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35 hover:bg-amber-500/30'
+                : 'bg-white/[0.08] hover:bg-white/15 text-slate-100 border border-white/12'
             }`}
           >
             {syncing ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-300" />
             ) : isOffline ? (
-              <WifiOff className="w-3.5 h-3.5" />
+              <WifiOff className="w-3.5 h-3.5 text-amber-300" />
             ) : (
               <Wifi className="w-3.5 h-3.5 text-emerald-400" />
             )}
-            <span>{syncing ? 'Đang đồng bộ...' : isOffline ? 'Offline (Đã lưu)' : 'Đồng bộ'}</span>
+            <span>{syncing ? 'Đang đồng bộ...' : isOffline ? 'Offline' : 'Đồng bộ'}</span>
           </button>
 
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-700">
+          <div className="flex items-center gap-2 pl-2.5 border-l border-white/15">
             <div className="text-right leading-tight hidden sm:block">
-              <div className="text-xs font-semibold flex items-center justify-end gap-1">
-                {profile.role === 'admin' && <Shield className="w-3 h-3 text-indigo-400" />}
-                <span>{profile.full_name || profile.email}</span>
+              <div className="text-xs font-semibold text-white flex items-center justify-end gap-1">
+                {profile.role === 'admin' && <Shield className="w-3.5 h-3.5 text-sky-300 shrink-0" />}
+                <span className="max-w-[140px] truncate">{profile.full_name || profile.email}</span>
               </div>
-              <div className="text-[10px] text-slate-400">
+              <div className="text-[11px] text-blue-200/80">
                 {profile.role === 'admin' ? 'Quản trị viên' : profile.department || 'Nhân viên'}
               </div>
             </div>
             <button
+              type="button"
               onClick={handleLogout}
+              aria-label="Đăng xuất"
               title="Đăng xuất (sẽ xóa cache offline trên máy này)"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              className="p-2 rounded-lg text-slate-300 hover:text-rose-200 hover:bg-rose-500/20 transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -762,8 +786,8 @@ export const App: React.FC = () => {
       </header>
 
       {isOffline && offlineDays >= STALE_AFTER_DAYS && (
-        <div className="bg-amber-100 border-b border-amber-300 text-amber-950 px-5 py-2 text-[13px] flex items-center gap-2 shrink-0">
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-950 px-5 py-2 text-[13px] flex items-center gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
             Giá trên máy này đã <strong>{offlineDays} ngày</strong> chưa cập nhật. Hãy kết nối mạng và đồng bộ trước khi
             báo giá cho khách.
@@ -852,58 +876,70 @@ export const App: React.FC = () => {
       )}
 
       {/* Desktop Status Footer Bar */}
-      <footer className="h-7 bg-slate-900/95 text-slate-400 border-t border-slate-800 px-4 flex items-center justify-between text-[11px] shrink-0 select-none">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <HardDrive className="w-3 h-3 text-emerald-400" />
+      <footer className="h-8 bg-[#0F213B] text-slate-300 border-t border-white/10 px-4 flex items-center justify-between gap-3 text-xs shrink-0 select-none">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isOffline ? 'bg-amber-400' : 'bg-emerald-400'
+              }`}
+            />
+            <HardDrive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             {isOffline ? (
-              <span className="text-amber-300 font-medium">
+              <span className="text-amber-300 font-medium truncate">
                 Đang xem Offline — Lưu lúc{' '}
                 {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('vi-VN') : '—'}
               </span>
             ) : (
-              <span>
-                Đã lưu offline (tối đa 30 ngày)
+              <span className="truncate">
+                Đã lưu offline (30 ngày)
                 {lastSyncedAt
-                  ? ` · Cập nhật: ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                  ? ` · Đồng bộ lúc ${new Date(lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
                   : ''}
               </span>
             )}
           </span>
-          <span className="hidden md:inline text-slate-600">|</span>
-          <span className="hidden md:inline">
-            {totalCachedRows.toLocaleString('vi-VN')} dòng giá sẵn sàng offline
+          <span className="hidden md:inline text-white/20">|</span>
+          <span className="hidden md:inline text-slate-400 font-mono">
+            {totalCachedRows.toLocaleString('vi-VN')} dòng giá sẵn sàng
           </span>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden lg:inline">
-            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Ctrl+K</kbd> Tìm ·{' '}
-            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> Xóa/Đóng ·{' '}
-            <kbd className="px-1 bg-slate-800 rounded text-slate-300">Alt+1/2</kbd> Đổi tab
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden xl:inline-flex items-center gap-2 text-[11.5px] text-slate-400 mr-1">
+            <span>
+              <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Ctrl+K</kbd> Tìm
+            </span>
+            <span>
+              <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Esc</kbd> Đóng
+            </span>
+            <span>
+              <kbd className="px-1.5 py-0.5 bg-white/10 border border-white/10 rounded text-slate-200 font-mono">Alt+1–6</kbd> Đổi tab
+            </span>
           </span>
           <button
             type="button"
             onClick={() => setAboutModal({ open: true, easterEgg: false })}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-blue-900/70 text-amber-300 hover:text-amber-200 font-semibold transition cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/15 border border-white/10 text-amber-300 hover:text-amber-200 font-semibold transition cursor-pointer"
             title="Thông tin bản quyền & tác giả phần mềm"
           >
-            <Award className="w-3 h-3" />
+            <Award className="w-3.5 h-3.5" />
             <span>Crafted by Dan</span>
           </button>
           <button
             type="button"
             onClick={() => setUpdateCheckSignal((n) => n + 1)}
             disabled={checkingUpdate}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium disabled:opacity-60 transition cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/15 border border-white/10 text-slate-200 hover:text-white font-medium disabled:opacity-60 transition cursor-pointer"
             title="Kiểm tra xem có bản cập nhật phần mềm mới không"
           >
-            <RefreshCw className={`w-3 h-3 ${checkingUpdate ? 'animate-spin text-indigo-400' : ''}`} />
+            <RefreshCw className={`w-3 h-3 ${checkingUpdate ? 'animate-spin text-sky-300' : ''}`} />
             <span>{checkingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật'}</span>
           </button>
           <button
             type="button"
             onClick={handleVersionClick}
-            className="text-slate-400 hover:text-slate-200 font-bold cursor-pointer"
+            className="px-1.5 py-0.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 font-bold font-mono transition cursor-pointer"
             title="Phiên bản hiện tại"
           >
             {APP_VERSION}

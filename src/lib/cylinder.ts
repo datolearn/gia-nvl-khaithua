@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { CylinderOrder, CylinderRole, CylinderStatus } from '@/types';
+import type { CylinderOrder, CylinderOrderFields, CylinderRole, CylinderStatus } from '@/types';
 import { formatDateVN, formatMoney, removeVietnameseTones, todayIso } from './text';
 
 export const CYLINDER_STATUS: Record<CylinderStatus, { label: string; color: string }> = {
@@ -80,6 +80,13 @@ export function senderLabel(o: Pick<CylinderOrder, 'sender_name' | 'sender_depar
 export const isOpenOrder = (o: CylinderOrder) =>
   o.status === 'new' || o.status === 'received' || o.status === 'ordered';
 
+/** Adds calendar days to an ISO YYYY-MM-DD date string. */
+export function addDaysIso(days: number, baseIso = todayIso()): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
 /** Still not here although the day it was needed has passed. */
 export const isLateOrder = (o: CylinderOrder, today = todayIso()) =>
   isOpenOrder(o) && o.needed_by !== null && o.needed_by < today;
@@ -119,8 +126,8 @@ export function filterCylinderOrders(
     if (f.lateOnly && !isLateOrder(o, today)) return false;
     const hay = removeVietnameseTones(
       [
-        o.name, formatBagSize(o), o.structure, o.film, o.colors.join(' '), o.invoice_company, o.note,
-        o.sender_name, o.sender_department,
+        `#${o.order_no}`, String(o.order_no), o.name, formatBagSize(o), o.structure, o.film,
+        o.colors.join(' '), o.invoice_company, o.note, o.sender_name, o.sender_department,
       ].join(' ')
     );
     return tokens.every((t) => hay.includes(t));
@@ -136,7 +143,7 @@ export function filterCylinderOrders(
 }
 
 /** The same 8-point message Daniel sends on Zalo and by email. */
-export function cylinderMessage(o: CylinderOrder): string {
+export function cylinderMessage(o: CylinderOrderFields): string {
   const lines = [
     `Tên: ${o.name}`,
     `1, Kích thước túi: ${formatBagSize(o)} (cm)`,

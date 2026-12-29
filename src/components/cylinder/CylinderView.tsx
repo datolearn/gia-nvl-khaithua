@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -12,15 +12,20 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
+  RotateCw,
   Search,
   Trash2,
   Undo2,
   User,
   UserCog,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { CylinderOrder, CylinderRole, CylinderStatus } from '@/types';
 import {
@@ -96,6 +101,13 @@ const SORTS: Array<{ id: CylinderSort; label: string }> = [
 const SELECT =
   'px-3 py-1.5 text-[13px] font-semibold text-slate-800 border border-slate-300 rounded-lg bg-white cursor-pointer focus:outline-none focus:border-orange-500';
 
+const MAX_CACHED_FILES = 15;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.25;
+
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
+
 const matches = (o: CylinderOrder, f: StatusFilter) =>
   f === 'all' || (f === 'open' ? isOpenOrder(o) : o.status === f);
 
@@ -135,8 +147,13 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   const [peopleModal, setPeopleModal] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{ kind: 'cancel' | 'delete'; order: CylinderOrder } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ name: string; url: string; isImage: boolean } | null>(null);
-  const [zoomed, setZoomed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [preview, setPreview] = useState<{ order: CylinderOrder; url: string; isImage: boolean } | null>(null);
+  const [previewZoom, setPreviewZoom] = useState<'fit' | number>('fit');
+  const [previewRotate, setPreviewRotate] = useState<0 | 90 | 180 | 270>(0);
+  const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
+  const fileUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const listRef = useRef<HTMLUListElement>(null);
 
   const loadPeople = useCallback(async () => {
     try {
@@ -151,16 +168,50 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
   }, [isOwner, loadPeople]);
 
   useEffect(() => {
+    const cache = fileUrlCacheRef.current;
+    return () => {
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  const stepPreviewZoom = useCallback((delta: number) => {
+    setPreviewZoom((curr) => clampZoom(curr === 'fit' ? (delta > 0 ? 1.25 : 0.75) : curr + delta));
+  }, []);
+
+  const resetPreviewView = useCallback(() => {
+    setPreviewZoom('fit');
+    setPreviewRotate(0);
+  }, []);
+
+  const rotatePreview = useCallback(() => {
+    setPreviewRotate((r) => ((r + 90) % 360) as 0 | 90 | 180 | 270);
+  }, []);
+
+  useEffect(() => {
     if (!preview) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreview(null);
+      if (e.key === 'Escape') {
+        setPreview(null);
+      } else if (preview.isImage) {
+        if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          stepPreviewZoom(ZOOM_STEP);
+        } else if (e.key === '-') {
+          e.preventDefault();
+          stepPreviewZoom(-ZOOM_STEP);
+        } else if (e.key === '0') {
+          e.preventDefault();
+          resetPreviewView();
+        } else if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          rotatePreview();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      URL.revokeObjectURL(preview.url);
-    };
-  }, [preview]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview, stepPreviewZoom, resetPreviewView, rotatePreview]);
 
   useEffect(() => {
     if (!confirmAction) return;
@@ -190,6 +241,46 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
 
   const selected = visible.find((o) => o.id === selectedId) ?? visible[0] ?? null;
   const buyer = people?.profiles.find((p) => p.id === people.buyerId) ?? null;
+
+  // ArrowUp / ArrowDown keyboard navigation across the visible order list
+  useEffect(() => {
+    if (form || confirmAction || peopleModal || preview || visible.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const idx = selected ? visible.findIndex((o) => o.id === selected.id) : -1;
+      const nextIdx =
+        e.key === 'ArrowDown'
+          ? Math.min(visible.length - 1, idx + 1)
+          : Math.max(0, idx <= 0 ? 0 : idx - 1);
+      const nextOrder = visible[nextIdx];
+      if (!nextOrder) return;
+      setSelectedId(nextOrder.id);
+      listRef.current?.querySelector(`[data-order-id="${nextOrder.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [form, confirmAction, peopleModal, preview, visible, selected]);
+
+  const handleManualRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const run = async (key: string, failMsg: string, action: () => Promise<void>) => {
     setBusy(key);
@@ -228,6 +319,11 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
     } else {
       await run('delete', 'Chưa xóa được đơn.', async () => {
         await deleteCylinderOrder(order);
+        const cached = fileUrlCacheRef.current.get(order.file_path);
+        if (cached) {
+          URL.revokeObjectURL(cached);
+          fileUrlCacheRef.current.delete(order.file_path);
+        }
         onChanged(null, order.id);
         onToast(`Đã xóa đơn ${order.name}.`);
       });
@@ -235,26 +331,50 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
     setConfirmAction(null);
   };
 
-  const triggerDownload = (url: string, fileName: string, revokeAfter: boolean) => {
+  const triggerDownload = (url: string, fileName: string) => {
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
     a.click();
-    if (revokeAfter) setTimeout(() => URL.revokeObjectURL(url), 60_000);
     onToast(`Đang lưu ${fileName} vào thư mục Downloads.`);
+  };
+
+  const getCachedFileUrl = async (order: CylinderOrder): Promise<string> => {
+    const cache = fileUrlCacheRef.current;
+    const hit = cache.get(order.file_path);
+    if (hit) {
+      cache.delete(order.file_path);
+      cache.set(order.file_path, hit);
+      return hit;
+    }
+    const blob = await downloadCylinderFile(order);
+    const url = URL.createObjectURL(blob);
+    cache.set(order.file_path, url);
+    if (cache.size > MAX_CACHED_FILES) {
+      for (const key of cache.keys()) {
+        if (key === order.file_path || key === preview?.order.file_path) continue;
+        const oldUrl = cache.get(key);
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        cache.delete(key);
+        break;
+      }
+    }
+    return url;
   };
 
   const openFile = (order: CylinderOrder) =>
     run('view', 'Chưa mở được file thiết kế.', async () => {
-      const blob = await downloadCylinderFile(order);
-      setZoomed(false);
-      setPreview({ name: order.file_name, url: URL.createObjectURL(blob), isImage: isImageDesign(order) });
+      const url = await getCachedFileUrl(order);
+      setPreviewZoom('fit');
+      setPreviewRotate(0);
+      setImgNatural(null);
+      setPreview({ order, url, isImage: isImageDesign(order) });
     });
 
   const saveFile = (order: CylinderOrder) =>
     run('download', 'Chưa tải được file thiết kế.', async () => {
-      const url = URL.createObjectURL(await downloadCylinderFile(order));
-      triggerDownload(url, order.file_name, true);
+      const url = await getCachedFileUrl(order);
+      triggerDownload(url, order.file_name);
     });
 
   const exportVisible = () => {
@@ -530,6 +650,15 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              title="Kiểm tra và tải đơn trục in mới nhất ngay lập tức"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-60 text-slate-700 text-[13.5px] font-semibold cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-orange-600' : ''}`} />
+              Làm mới
+            </button>
             {isOwner && (
               <button
                 onClick={() => setPeopleModal(true)}
@@ -574,16 +703,26 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
               </button>
             );
           })}
-          <div className="relative w-64 ml-auto">
+          <div className="relative w-72 ml-auto">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filters.query}
               onChange={(e) => setFilterField({ query: e.target.value })}
               aria-label="Tìm đơn trục in"
-              placeholder={seesEveryone ? 'Tìm mẫu, màu, người gửi...' : 'Tìm tên mẫu, mã màu...'}
-              className="w-full pl-9 pr-3 py-1.5 text-[14px] bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-orange-500"
+              placeholder={seesEveryone ? 'Tìm #số đơn, mẫu, màu, người gửi...' : 'Tìm #số đơn, tên mẫu, mã màu...'}
+              className="w-full pl-9 pr-8 py-1.5 text-[14px] bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-orange-500"
             />
+            {filters.query && (
+              <button
+                type="button"
+                onClick={() => setFilterField({ query: '' })}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -705,41 +844,63 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex">
-          <ul className="w-[320px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white divide-y divide-slate-100">
-            {visible.map((o) => (
-              <li key={o.id}>
-                <button
-                  onClick={() => setSelectedId(o.id)}
-                  aria-current={selected?.id === o.id ? 'true' : undefined}
-                  className={`w-full text-left px-4 py-3 border-l-4 cursor-pointer ${
-                    selected?.id === o.id ? 'border-orange-600 bg-orange-50' : 'border-transparent hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="text-[15px] font-bold text-slate-900 break-words min-w-0">{o.name}</span>
-                    <StatusBadge status={o.status} />
-                  </span>
-                  <span className="block text-[13px] text-slate-700 mt-1">
-                    {formatBagSize(o)} cm · {o.colors.length} màu
-                  </span>
-                  {seesEveryone && (
-                    <span className="flex items-center gap-1 text-[13px] text-slate-700 mt-0.5">
-                      <User className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                      <span className="truncate">{senderLabel(o)}</span>
+          <ul
+            ref={listRef}
+            className="w-[340px] shrink-0 overflow-y-auto border-r border-slate-200 bg-white divide-y divide-slate-100"
+          >
+            {visible.map((o) => {
+              const late = isLateOrder(o);
+              const imgFile = isImageDesign(o);
+              return (
+                <li key={o.id} data-order-id={o.id}>
+                  <button
+                    onClick={() => setSelectedId(o.id)}
+                    aria-current={selected?.id === o.id ? 'true' : undefined}
+                    className={`w-full text-left px-4 py-3 border-l-4 transition cursor-pointer ${
+                      selected?.id === o.id ? 'border-orange-600 bg-orange-50' : 'border-transparent hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 flex items-baseline gap-1.5">
+                        <span className="text-[11.5px] font-mono font-bold text-slate-500 shrink-0">#{o.order_no}</span>
+                        <span className="text-[14.5px] font-bold text-slate-900 break-words min-w-0">{o.name}</span>
+                      </span>
+                      <StatusBadge status={o.status} />
                     </span>
-                  )}
-                  <span className="block text-[12px] text-slate-500 mt-0.5">
-                    Gửi {formatDateVN(o.created_at)}
-                    {o.needed_by && (
-                      <span className={isLateOrder(o) ? 'text-red-700 font-bold' : ''}>
-                        {' '}
-                        · Cần {formatDateVN(o.needed_by)}
+                    <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-slate-700 mt-1">
+                      <span className="font-medium">
+                        {formatBagSize(o)} cm · {o.colors.length} màu
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold">
+                        {imgFile ? 'Ảnh' : 'PDF'}
+                      </span>
+                      {o.revised_at && (
+                        <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[11px] font-bold">
+                          Đã sửa
+                        </span>
+                      )}
+                    </span>
+                    {seesEveryone && (
+                      <span className="flex items-center gap-1 text-[12.5px] text-slate-700 mt-0.5">
+                        <User className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                        <span className="truncate">{senderLabel(o)}</span>
                       </span>
                     )}
-                  </span>
-                </button>
-              </li>
-            ))}
+                    <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-slate-500 mt-0.5">
+                      <span>Gửi {formatDateVN(o.created_at)}</span>
+                      {o.needed_by && (
+                        <span className={late ? 'text-red-700 font-bold' : ''}>· Cần {formatDateVN(o.needed_by)}</span>
+                      )}
+                      {late && (
+                        <span className="px-1.5 py-0.2 rounded bg-red-600 text-white text-[10.5px] font-bold">
+                          Quá hạn
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           <div className="flex-1 min-w-0 overflow-y-auto p-5">{selected && renderDetail(selected)}</div>
         </div>
@@ -846,22 +1007,63 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={`File thiết kế ${preview.name}`}
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden"
+            aria-label={`File thiết kế ${preview.order.file_name}`}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-              <h3 className="text-base font-bold text-slate-900 truncate mr-auto">{preview.name}</h3>
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <div className="min-w-0 mr-auto">
+                <h3 className="text-[15px] font-bold text-slate-900 truncate">{preview.order.file_name}</h3>
+                <div className="text-[12px] text-slate-500">
+                  {formatFileSize(preview.order.file_size)}
+                  {preview.isImage && ' · Phím tắt: +/- phóng thu, R xoay 90°, 0 vừa màn hình, Ctrl+Cuộn'}
+                </div>
+              </div>
               {preview.isImage && (
-                <button
-                  onClick={() => setZoomed(!zoomed)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
-                >
-                  {zoomed ? 'Thu vừa màn hình' : 'Xem cỡ thật'}
-                </button>
+                <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-lg p-0.5 shrink-0">
+                  <button
+                    onClick={() => stepPreviewZoom(-ZOOM_STEP)}
+                    disabled={typeof previewZoom === 'number' && previewZoom <= MIN_ZOOM}
+                    title="Thu nhỏ (-)"
+                    aria-label="Thu nhỏ"
+                    className="p-1.5 rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <span className="px-2 text-[12.5px] font-mono font-bold text-slate-700 min-w-[56px] text-center">
+                    {previewZoom === 'fit' ? 'Vừa' : `${Math.round(previewZoom * 100)}%`}
+                  </span>
+                  <button
+                    onClick={() => stepPreviewZoom(ZOOM_STEP)}
+                    disabled={typeof previewZoom === 'number' && previewZoom >= MAX_ZOOM}
+                    title="Phóng to (+)"
+                    aria-label="Phóng to"
+                    className="p-1.5 rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                  <button
+                    onClick={resetPreviewView}
+                    disabled={previewZoom === 'fit' && previewRotate === 0}
+                    title="Vừa màn hình (0)"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12.5px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    Vừa
+                  </button>
+                  <button
+                    onClick={rotatePreview}
+                    title="Xoay 90° theo chiều kim đồng hồ (R)"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12.5px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    Xoay
+                  </button>
+                </div>
               )}
               <button
-                onClick={() => triggerDownload(preview.url, preview.name, false)}
+                onClick={() => triggerDownload(preview.url, preview.order.file_name)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <Download className="w-4 h-4" />
@@ -876,19 +1078,94 @@ export const CylinderView: React.FC<CylinderViewProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Order specs bar for quick artwork verification */}
+            <div className="px-5 py-2 border-b border-orange-200/80 bg-orange-50/70 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-slate-800 shrink-0">
+              <span className="font-bold text-slate-900">
+                #{preview.order.order_no} · {preview.order.name}
+              </span>
+              <span>
+                Kích thước: <strong className="font-mono">{formatBagSize(preview.order)} cm</strong>
+              </span>
+              {preview.order.film && (
+                <span>
+                  Màng: <strong>{preview.order.film}</strong>
+                </span>
+              )}
+              <span className="flex flex-wrap items-center gap-1">
+                <span>Màu ({preview.order.colors.length}):</span>
+                {preview.order.colors.map((c) => (
+                  <span key={c} className="px-1.5 py-0.2 rounded bg-slate-800 text-white text-[11.5px] font-bold">
+                    {c}
+                  </span>
+                ))}
+              </span>
+            </div>
+
             {preview.isImage ? (
-              <div className={`flex-1 min-h-0 bg-slate-100 ${zoomed ? 'overflow-auto' : 'p-4'}`}>
-                <img
-                  src={preview.url}
-                  alt={preview.name}
-                  onClick={() => setZoomed(!zoomed)}
-                  className={
-                    zoomed ? 'max-w-none mx-auto cursor-zoom-out' : 'w-full h-full object-contain cursor-zoom-in'
-                  }
-                />
+              <div
+                onWheel={(e) => {
+                  if (!e.ctrlKey) return;
+                  e.preventDefault();
+                  stepPreviewZoom(e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
+                }}
+                className={`flex-1 min-h-0 bg-slate-100 ${
+                  previewZoom === 'fit' ? 'p-4 flex items-center justify-center overflow-hidden' : 'overflow-auto p-6'
+                }`}
+              >
+                {previewZoom === 'fit' ? (
+                  <img
+                    src={preview.url}
+                    alt={preview.order.file_name}
+                    onLoad={(e) =>
+                      setImgNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+                    }
+                    onClick={() => setPreviewZoom(1.5)}
+                    style={{ transform: previewRotate ? `rotate(${previewRotate}deg)` : undefined }}
+                    className={`${
+                      previewRotate % 180 === 90 ? 'max-w-[70vh] max-h-[78vw]' : 'max-w-full max-h-full'
+                    } object-contain cursor-zoom-in rounded shadow-sm bg-white transition-transform`}
+                  />
+                ) : (
+                  (() => {
+                    const swapped = previewRotate % 180 === 90;
+                    const scaledW = imgNatural ? Math.round(imgNatural.w * previewZoom) : undefined;
+                    const scaledH = imgNatural ? Math.round(imgNatural.h * previewZoom) : undefined;
+                    const boxW = swapped ? scaledH : scaledW;
+                    const boxH = swapped ? scaledW : scaledH;
+                    return (
+                      <div className="min-w-full min-h-full flex items-center justify-center">
+                        <div
+                          style={boxW && boxH ? { width: boxW, height: boxH } : undefined}
+                          className="relative flex items-center justify-center shrink-0"
+                        >
+                          <img
+                            src={preview.url}
+                            alt={preview.order.file_name}
+                            onLoad={(e) =>
+                              setImgNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+                            }
+                            onClick={resetPreviewView}
+                            style={{
+                              width: scaledW,
+                              height: scaledH,
+                              maxWidth: 'none',
+                              transform: previewRotate ? `rotate(${previewRotate}deg)` : undefined,
+                            }}
+                            className="cursor-zoom-out rounded shadow-md bg-white"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()
+                )}
               </div>
             ) : (
-              <iframe src={preview.url} title={preview.name} className="flex-1 w-full border-0 bg-slate-100" />
+              <iframe
+                src={preview.url}
+                title={preview.order.file_name}
+                className="flex-1 w-full border-0 bg-slate-100"
+              />
             )}
           </div>
         </div>

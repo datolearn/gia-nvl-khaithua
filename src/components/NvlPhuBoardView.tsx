@@ -13,7 +13,7 @@ import { PriceChange } from '@/components/PriceChange';
 import type { PriceItem, PriceNote, PriceVersion } from '@/types';
 import { findOppNotes, groupOppRows, oppColumnDelta, oppFilm18Delta, surchargeAmounts } from '@/lib/bopp';
 import { isOnlyGradeAB, stampCopy } from '@/lib/priceText';
-import { formatDateVN, formatMoney } from '@/lib/text';
+import { formatMoney } from '@/lib/text';
 
 interface NvlPhuBoardViewProps {
   categoryCode: 'nvl_quai' | 'nvl_vkd_pe' | 'nvl_opp';
@@ -164,28 +164,24 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
     const warningNote = notes.find((n) => /Không sản xuất hàng B/i.test(n.note_text));
 
     return (
-      <div className="p-4 pt-3 space-y-4">
-        {/* Navy Banner Header matching Excel */}
+      <div className="p-3.5 pt-2.5 space-y-3">
+        {/* Compact bar matching Excel without duplicating top page title/date */}
         <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
-          <div className="bg-[#1F3864] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base sm:text-lg font-bold tracking-wide uppercase">
-                BẢNG GIÁ QUAI TÚI — 吊带价格表
-              </h3>
-              <p className="text-xs text-blue-100/90 mt-0.5">
-                Đơn vị: <strong>VNĐ/kg</strong>
-                {version ? ` · Hiệu lực: ${formatDateVN(version.effective_date)} (${version.version_label})` : ''}
-                {' · '}Bấm vào ô giá để copy nhanh
-              </p>
+          <div className="bg-[#1F3864] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <span className="text-sm font-bold tracking-wide">吊带价格表</span>
+              <span className="text-xs text-blue-100/90">
+                Đơn vị: <strong>VNĐ/kg</strong> · Bấm vào ô giá để copy nhanh
+              </span>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 font-semibold">
+              <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 font-semibold">
                 {items.length}/{allItems.length} màu
               </span>
             </div>
           </div>
 
-          <div className="p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="p-3.5 grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
             {/* Main Color Price Matrix (8 cols) */}
             <div className="xl:col-span-8 space-y-3">
               <div className="rounded-xl border border-slate-200 overflow-hidden">
@@ -439,7 +435,7 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
     );
 
     return (
-      <div className="p-4 pt-3 space-y-4">
+      <div className="p-3.5 pt-2.5 space-y-3">
         {/* Clean Section Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
@@ -463,29 +459,27 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
             ))}
           </div>
           <div className="text-xs text-slate-500">
-            Đơn vị: <strong className="text-slate-700">VNĐ/kg</strong>
-            {version ? ` · Cập nhật: ${formatDateVN(version.effective_date)}` : ''}
-            {' · '}Bấm trực tiếp vào ô giá để copy
+            Đơn vị: <strong className="text-slate-700">VNĐ/kg</strong> · Bấm trực tiếp vào ô giá để copy
           </div>
         </div>
 
         {/* VKD Section — Side-by-side Loại A & Loại BA */}
         {showVkd && (vkdA.length > 0 || vkdBA.length > 0) && (
           <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
-            <div className="bg-[#1F3864] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold tracking-wide uppercase">
-                  BẢNG GIÁ VẢI KHÔNG DỆT — 无纺布价格表
+            <div className="bg-[#1F3864] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h3 className="text-sm font-bold tracking-wide uppercase">
+                  VẢI KHÔNG DỆT — 无纺布
                 </h3>
-                <p className="text-xs text-blue-100/90 mt-0.5">
-                  So sánh nhanh Loại A và Loại BA theo Màu đen / Màu trắng · Đơn vị: VNĐ/kg
-                </p>
+                <span className="text-xs text-blue-100/90">
+                  So sánh Loại A & Loại BA (Màu đen / Màu trắng · VNĐ/kg)
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 text-xs font-semibold">
+              <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 text-xs font-semibold">
                 {vkdA.length + vkdBA.length} mã VKD
               </span>
             </div>
-            <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
               {vkdA.length > 0 &&
                 renderVkdTable('1. LOẠI A — A类', '无纺布料的成本 · Màu đen & Màu trắng', vkdA, 'bg-[#D9E1F2]')}
               {vkdBA.length > 0 &&
@@ -497,20 +491,20 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
         {/* Bóng PE (LDPE) Section */}
         {showPe && peItems.length > 0 && (
           <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
-            <div className="bg-[#164E63] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold tracking-wide uppercase">
-                  BẢNG GIÁ BÓNG PE (LDPE) KHÔNG VAT — 内膜价格表(不含税)
+            <div className="bg-[#164E63] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h3 className="text-sm font-bold tracking-wide uppercase">
+                  BÓNG PE (LDPE) KHÔNG VAT — 内膜(不含税)
                 </h3>
-                <p className="text-xs text-cyan-100/90 mt-0.5">
-                  Khu vực: <strong>MIỀN BẮC</strong> · Không VAT · Đơn vị: <strong>VNĐ/kg</strong>
-                </p>
+                <span className="text-xs text-cyan-100/90">
+                  Miền Bắc · Không VAT · VNĐ/kg
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 text-xs font-semibold">
+              <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 text-xs font-semibold">
                 {peItems.length} dòng PE
               </span>
             </div>
-            <div className="p-4">
+            <div className="p-3.5">
               <div className="rounded-xl border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-[14px]">
@@ -709,25 +703,23 @@ export const NvlPhuBoardView: React.FC<NvlPhuBoardViewProps> = ({
   };
 
   return (
-    <div className="p-4 pt-3 space-y-4">
+    <div className="p-3.5 pt-2.5 space-y-3">
       <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
-        {/* Navy Banner */}
-        <div className="bg-[#1F3864] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold tracking-wide uppercase">
-              BẢNG GIÁ GIA CÔNG IN MÀNG BOPP — 印OPP膜加工单价表 (MIỀN BẮC)
-            </h3>
-            <p className="text-xs text-blue-100/90 mt-0.5">
+        {/* Compact Navy Strip (avoids repeating LookupView title) */}
+        <div className="bg-[#1F3864] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <span className="text-sm font-bold tracking-wide">印OPP膜加工单价表 (MIỀN BẮC)</span>
+            <span className="text-xs text-blue-100/90">
               {oppNotes.header?.note_text || 'Đơn vị: VNĐ/m²'}
-            </p>
+            </span>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/20 text-xs font-semibold">
+          <span className="px-2 py-0.5 rounded-md bg-white/15 border border-white/20 text-xs font-semibold">
             {oppRows.length} nhóm màu · Bấm ô giá để copy
           </span>
         </div>
 
         {/* Compact 4-Row Excel Matrix */}
-        <div className="p-4 space-y-4">
+        <div className="p-3.5 space-y-3.5">
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13.5px]">

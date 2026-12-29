@@ -114,13 +114,17 @@ export const PriceList: React.FC<PriceListProps> = ({
             <td className={`${pad} text-right text-[15px] font-semibold tabular-nums text-slate-900`}>{item.width_cm}</td>
           </>
         ) : (
-          <td className={`${pad} min-w-[230px]`}>
+          <td className={`${pad} min-w-[260px]`}>
             <div className="text-[14.5px] font-semibold text-slate-900 leading-snug break-words">{item.item_name}</div>
-            {!groups && <div className="text-[12.5px] text-slate-600 leading-snug">{pathOf(item).join(' › ')}</div>}
-            {item.spec && !item.item_name.includes(item.spec) && (
-              <div className="text-[12.5px] text-slate-600 leading-snug">{item.spec}</div>
+            {(!groups || (item.spec && !item.item_name.includes(item.spec)) || item.note) && (
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-snug">
+                {!groups && <span className="text-slate-500 font-medium">{pathOf(item).join(' › ')}</span>}
+                {item.spec && !item.item_name.includes(item.spec) && (
+                  <span className="text-slate-600">{item.spec}</span>
+                )}
+                {item.note && <span className="text-amber-800/90 italic">{item.note}</span>}
+              </div>
             )}
-            {item.note && <div className="text-[12.5px] text-slate-600 leading-snug">{item.note}</div>}
           </td>
         )}
         <td className="p-0 bg-blue-50 group-hover:bg-blue-100">
@@ -179,8 +183,10 @@ export const PriceList: React.FC<PriceListProps> = ({
                     onCopy(item, 'worker');
                   }}
                   title="Copy giá công nhân (nội bộ, không gửi khách)"
-                  className={`p-1 rounded-md cursor-pointer hover:bg-emerald-100 focus-visible:opacity-100 ${
-                    workerCopied ? 'text-emerald-700' : 'text-slate-500 opacity-0 group-hover:opacity-100'
+                  className={`p-1 rounded-md cursor-pointer hover:bg-emerald-100 focus-visible:opacity-100 transition ${
+                    workerCopied
+                      ? 'text-emerald-700 bg-emerald-100 opacity-100'
+                      : 'text-slate-500 opacity-45 group-hover:opacity-100'
                   }`}
                 >
                   {workerCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

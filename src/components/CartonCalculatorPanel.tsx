@@ -34,6 +34,10 @@ function parseInputNum(val: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+const selectAllOnFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+  e.currentTarget.select();
+};
+
 export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
   rates,
   defaultPricePerM2,
@@ -240,6 +244,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   type="text"
                   inputMode="decimal"
                   value={widthStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setWidthStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.40' : '40'}
                   className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
@@ -254,6 +259,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   type="text"
                   inputMode="decimal"
                   value={lengthStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setLengthStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.46' : '46'}
                   className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
@@ -268,6 +274,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   type="text"
                   inputMode="decimal"
                   value={heightStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setHeightStr(e.target.value)}
                   placeholder={unitMode === 'm' ? '0.18' : '18'}
                   className="w-full px-3 py-2.5 text-[15px] font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
@@ -282,6 +289,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   type="text"
                   inputMode="numeric"
                   value={pcsStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => {
                     setPcsStr(e.target.value);
                     setManualLaborStr('');
@@ -352,6 +360,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       type="number"
                       min={0}
                       value={pricePerM2Str}
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => setPricePerM2Str(e.target.value)}
                       className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold bg-white border border-slate-300 rounded-lg"
                     />
@@ -364,6 +373,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       type="number"
                       min={0}
                       value={vatPctStr}
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => {
                         const raw = e.target.value;
                         if (raw === '' || Number(raw) >= 0) setVatPctStr(raw);
@@ -379,6 +389,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       type="number"
                       min={0}
                       value={tapeFeeStr}
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => {
                         const raw = e.target.value;
                         if (raw === '' || Number(raw) >= 0) setTapeFeeStr(raw);
@@ -394,6 +405,7 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                       type="number"
                       min={0}
                       value={manualLaborStr}
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => {
                         const raw = e.target.value;
                         if (raw === '' || Number(raw) >= 0) setManualLaborStr(raw);
@@ -451,20 +463,20 @@ export const CartonCalculatorPanel: React.FC<CartonCalculatorPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div className="bg-amber-100/90 border-2 border-amber-400 rounded-xl px-3.5 py-3 flex items-center justify-between gap-3 shadow-2xs">
                   <div>
-                    <div className="text-[12px] font-semibold text-amber-900 uppercase tracking-wide">
+                    <div className="text-[12px] font-bold text-amber-950 uppercase tracking-wide">
                       Tổng chi phí / 1 túi
                     </div>
-                    <div className="text-[12px] text-amber-800/80">
+                    <div className="text-[12px] text-amber-900 mt-0.5">
                       Tổng/thùng: <strong>{formatMoney(Math.round(result.totalBox))}đ</strong> · Đóng gói:{' '}
                       <strong>{formatMoney(Math.round(result.packPerBag))}đ</strong> + {formatMoney(result.tapeFee)}đ
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-2xl font-extrabold font-mono text-amber-950 leading-none">
+                    <div className="text-[28px] font-extrabold font-mono text-amber-950 leading-none tabular-nums">
                       {formatMoney(Math.round(result.totalPerBag))}
-                      <span className="text-xs font-semibold ml-1">đ/túi</span>
+                      <span className="text-xs font-bold ml-1">đ/túi</span>
                     </div>
                   </div>
                 </div>

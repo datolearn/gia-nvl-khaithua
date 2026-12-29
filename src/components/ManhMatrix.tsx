@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { PriceItem } from '@/types';
 import { formatMoney, formatPct } from '@/lib/text';
 
@@ -8,12 +9,23 @@ interface ManhMatrixProps {
   /** Search matches to highlight; null when there is no search */
   matchedKeys: Set<string> | null;
   selectedKey: string | null;
+  /** `category|item_key` of the most recently copied item */
+  copiedKey?: string | null;
   compact: boolean;
   onSelect: (item: PriceItem) => void;
+  onQuickCopy?: (item: PriceItem) => void;
 }
 
 /** Excel-style price grid: khổ rộng down the side, định lượng across the top. */
-export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, selectedKey, compact, onSelect }) => {
+export const ManhMatrix: React.FC<ManhMatrixProps> = ({
+  items,
+  matchedKeys,
+  selectedKey,
+  copiedKey,
+  compact,
+  onSelect,
+  onQuickCopy,
+}) => {
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
   const gridRef = useRef<HTMLTableElement>(null);
 
@@ -39,8 +51,14 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [selectedKey, matchedKeys, items]);
 
-  // Arrow keys move between prices, skipping empty cells
-  const handleKeyDown = (e: React.KeyboardEvent, row: number, col: number) => {
+  // Arrow keys move between prices, skipping empty cells; Enter copies the focused price directly
+  const handleKeyDown = (e: React.KeyboardEvent, row: number, col: number, item: PriceItem) => {
+    if (e.key === 'Enter' && onQuickCopy) {
+      e.preventDefault();
+      onSelect(item);
+      onQuickCopy(item);
+      return;
+    }
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
     if (!step) return;
     e.preventDefault();
@@ -113,17 +131,23 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
                   );
                 }
                 const selected = item.item_key === selectedKey;
+                const isCopied = copiedKey === `${item.category_code}|${item.item_key}`;
                 const matched = matchedKeys?.has(item.item_key) ?? false;
+                const isCrosshairCell = hover !== null && hover.row === r && hover.col === c;
                 const pct = item.price_change_pct ?? 0;
-                const tone = selected
-                  ? 'bg-blue-700 text-white'
-                  : matched
-                    ? 'bg-amber-200 text-slate-950'
-                    : hover && (hover.row === r || hover.col === c)
-                      ? 'bg-blue-50 text-slate-900'
-                      : r % 2
-                        ? 'bg-slate-50 text-slate-900'
-                        : 'bg-white text-slate-900';
+                const tone = isCopied
+                  ? 'bg-emerald-600 text-white'
+                  : selected
+                    ? 'bg-blue-700 text-white'
+                    : isCrosshairCell
+                      ? 'bg-blue-100 text-blue-950 ring-2 ring-inset ring-blue-500 font-bold'
+                      : matched
+                        ? 'bg-amber-200 text-slate-950'
+                        : hover && (hover.row === r || hover.col === c)
+                          ? 'bg-blue-50/75 text-slate-900'
+                          : r % 2
+                            ? 'bg-slate-50 text-slate-900'
+                            : 'bg-white text-slate-900';
                 return (
                   <td key={g} className="p-0 border-b border-slate-200">
                     <button
@@ -132,25 +156,36 @@ export const ManhMatrix: React.FC<ManhMatrixProps> = ({ items, matchedKeys, sele
                       data-selected={selected}
                       data-match={matched}
                       onClick={() => onSelect(item)}
+                      onDoubleClick={() => {
+                        onSelect(item);
+                        onQuickCopy?.(item);
+                      }}
                       onMouseEnter={() => setHover({ row: r, col: c })}
                       onFocus={() => setHover({ row: r, col: c })}
-                      onKeyDown={(e) => handleKeyDown(e, r, c)}
-                      title={
+                      onKeyDown={(e) => handleKeyDown(e, r, c, item)}
+                      title={[
+                        `${g} g/m² × khổ ${w} cm · Bấm đúp hoặc Enter để copy nhanh`,
                         pct !== 0
                           ? `${pct > 0 ? 'Tăng' : 'Giảm'} ${formatPct(pct)} (kỳ trước ${formatMoney(item.prev_sell_price)})`
-                          : undefined
-                      }
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
                       aria-label={`${g} g/m², khổ ${w} cm: ${formatMoney(item.sell_price)} ${item.unit}`}
-                      className={`w-full flex items-baseline justify-end gap-1 px-2 ${cellPad} scroll-mt-14 scroll-ml-28 text-[16px] font-semibold tabular-nums whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${tone}`}
+                      className={`w-full flex items-baseline justify-end gap-1 px-2 ${cellPad} scroll-mt-14 scroll-ml-28 text-[16px] font-semibold tabular-nums whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${tone}`}
                     >
-                      {pct !== 0 && (
-                        <span
-                          className={`text-[10px] ${
-                            selected ? 'text-white' : pct > 0 ? 'text-rose-600' : 'text-emerald-700'
-                          }`}
-                        >
-                          {pct > 0 ? '▲' : '▼'}
-                        </span>
+                      {isCopied ? (
+                        <Check className="w-3.5 h-3.5 shrink-0 self-center text-white" />
+                      ) : (
+                        pct !== 0 && (
+                          <span
+                            className={`text-[10px] ${
+                              selected ? 'text-white' : pct > 0 ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {pct > 0 ? '▲' : '▼'}
+                          </span>
+                        )
                       )}
                       {formatMoney(item.sell_price)}
                     </button>

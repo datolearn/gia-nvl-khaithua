@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
-  --font-mono: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   /* The root is 14px, so Tailwind's own xs and sm would be 10.5px and 12.25px: too small for prices */
   --text-xs: 12px;
-  --text-xs--line-height: 1.35;
+  --text-xs--line-height: 1.4;
   --text-sm: 13px;
   --text-sm--line-height: 1.45;
 }
@@ -17,15 +17,16 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.45;
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Keep numeric columns crisp and vertically aligned in Arial */
+  /* Keep numeric columns crisp and vertically aligned */
   .font-mono {
-    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
   }
 
@@ -33,14 +34,32 @@
   select,
   textarea,
   button {
-    font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", sans-serif;
+    font-family: inherit;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(37, 99, 235, 0.55);
+    outline-offset: 1px;
+  }
+}
+
+/* Subtle horizontal scroll container without noisy scrollbars (e.g. narrow tab bar) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Clear, comfortable scrollbars for Windows desktop tables */
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -48,11 +67,11 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #94a3b8;
-  border-radius: 5px;
+  background: #cbd5e1;
+  border-radius: 9999px;
   border: 2px solid #f1f5f9;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
+  background: #94a3b8;
 }

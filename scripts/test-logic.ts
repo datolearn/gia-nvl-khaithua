@@ -27,7 +27,7 @@ import { commonUnit, groupItems, groupPath } from '../src/lib/priceGroups';
 import { searchItems } from '../src/lib/search';
 import { buildSearchText, extractDateFromText, formatPct } from '../src/lib/text';
 import {
-  buildCylinderExportRows, CYLINDER_EXPORT_HEADERS, cylinderAlerts, cylinderMessage, designFileType,
+  addDaysIso, buildCylinderExportRows, CYLINDER_EXPORT_HEADERS, cylinderAlerts, cylinderMessage, designFileType,
   filterCylinderOrders, NO_CYLINDER_FILTERS, parseCm, parseColors,
 } from '../src/lib/cylinder';
 import { buildFallbackInstallerUrl, formatUpdateErrorMessage } from '../src/lib/updater';
@@ -385,8 +385,11 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(ids({ days: 7 }), '30');
     assert.equal(ids({ lateOnly: true }), '2');
     assert.equal(ids({ query: 'lan p534c' }), '32');
+    assert.equal(ids({ query: '#3' }), '3');
     assert.equal(ids({ sort: 'needed' }), '1230');
     assert.equal(ids({ sort: 'oldest' }), '0123');
+    assert.equal(addDaysIso(5, '2026-12-29'), '2027-01-03');
+    assert.equal(addDaysIso(10, '2026-12-20'), '2026-12-30');
   },
 
   'quick edit keeps keys, sections and worker prices'() {
@@ -737,6 +740,13 @@ const tests: Record<string, () => void | Promise<void>> = {
     assert.equal(resBad.items.length, 1);
     assert.equal(resBad.items[0].sell_price, 28700);
     assert.equal(resBad.warnings.filter((w) => w.level === 'error').length, 2);
+
+    // 5. bao_th category uses standard 11-column template cleanly
+    const wbBaoTh = buildStandardExcelWorkbook('bao_th', 'Đơn giá Gia công Bao Tổng Hợp');
+    const resBaoTh = parseExcelBuffer(toAb(wbBaoTh), 'bao_th', 'Mau_Chuan_bao_th_2026-12-29.xlsx');
+    assert.equal(resBaoTh.detectedEffectiveDate, '2026-12-29');
+    assert.ok(resBaoTh.items.length >= 2);
+    assert.equal(resBaoTh.warnings.filter((w) => w.level === 'error').length, 0);
   },
 };
 

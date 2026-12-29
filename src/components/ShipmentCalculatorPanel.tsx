@@ -27,6 +27,10 @@ interface ShipmentCalculatorPanelProps {
 const QUICK_CBM = [1, 2, 3, 5, 7, 10, 15, 20];
 const QUICK_GW = [50, 100, 200, 300, 500, 1000, 1500];
 
+const selectAllOnFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+  e.currentTarget.select();
+};
+
 export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = ({ items, copyContext }) => {
   const [mode, setMode] = useState<ShipmentMode>('LCL');
   const [cbmStr, setCbmStr] = useState('5');
@@ -39,7 +43,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
   const [truckingVndStr, setTruckingVndStr] = useState('');
   const [extraUsdStr, setExtraUsdStr] = useState('');
   const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
-  const [showBreakdown, setShowBreakdown] = useState(true);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [copied, setCopied] = useState(false);
 
   // Keep docs fee synced when items finish loading or when switching price versions,
@@ -184,6 +188,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                     type="text"
                     inputMode="decimal"
                     value={cbmStr}
+                    onFocus={selectAllOnFocus}
                     onChange={(e) => setCbmStr(e.target.value)}
                     placeholder="5"
                     className="w-full px-3 py-2 text-sm font-mono font-bold bg-indigo-50 border border-indigo-300 text-indigo-950 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
@@ -198,6 +203,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                     type="text"
                     inputMode="decimal"
                     value={gwStr}
+                    onFocus={selectAllOnFocus}
                     onChange={(e) => setGwStr(e.target.value)}
                     placeholder="500"
                     className="w-full px-3 py-2 text-sm font-mono font-bold bg-indigo-50 border border-indigo-300 text-indigo-950 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
@@ -213,6 +219,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                   type="text"
                   inputMode="numeric"
                   value={fxRateStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setFxRateStr(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600"
                 />
@@ -226,6 +233,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                   type="text"
                   inputMode="numeric"
                   value={truckingVndStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setTruckingVndStr(e.target.value)}
                   placeholder="Theo Thu Mua"
                   className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600"
@@ -240,6 +248,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                   type="text"
                   inputMode="decimal"
                   value={extraUsdStr}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => setExtraUsdStr(e.target.value)}
                   placeholder="VD: kiểm hóa"
                   className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600"
@@ -287,6 +296,7 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
                 inputMode="numeric"
                 disabled={!includeDocsFee}
                 value={docsFeeStr}
+                onFocus={selectAllOnFocus}
                 onChange={(e) => {
                   setDocsFeeEdited(true);
                   setDocsFeeStr(e.target.value);
@@ -322,20 +332,20 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
               </div>
             </div>
 
-            <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="bg-indigo-100/90 border-2 border-indigo-400 rounded-xl px-3.5 py-3 flex items-center justify-between gap-2 shadow-2xs">
               <div>
-                <div className="text-[12px] font-semibold text-indigo-900 uppercase tracking-wide">
+                <div className="text-[12px] font-bold text-indigo-950 uppercase tracking-wide">
                   Tổng tạm tính ({mode})
                 </div>
-                <div className="text-[12px] text-indigo-800/80">
+                <div className="text-[12px] text-indigo-900 mt-0.5">
                   USD: <strong>${calc.totalUsd.toFixed(2)}</strong>
                   {calc.localVnd > 0 ? ` + ${formatMoney(calc.localVnd)}đ nội địa` : ''}
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <div className="text-xl font-extrabold font-mono text-indigo-950 leading-none">
+                <div className="text-2xl font-extrabold font-mono text-indigo-950 leading-none tabular-nums">
                   {formatMoney(Math.round(calc.grandTotalVnd))}
-                  <span className="text-xs font-semibold ml-1">đ</span>
+                  <span className="text-xs font-bold ml-1">đ</span>
                 </div>
               </div>
             </div>
@@ -360,14 +370,17 @@ export const ShipmentCalculatorPanel: React.FC<ShipmentCalculatorPanelProps> = (
           </div>
         </div>
 
-        {/* Collapsible Line-by-line Fee Breakdown (check/uncheck optional fees) */}
+        {/* Collapsible Line-by-line Fee Breakdown (collapsed by default so reference price list stays visible) */}
         <div className="border-t border-slate-100 pt-2">
           <button
             type="button"
             onClick={() => setShowBreakdown((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:text-indigo-900 cursor-pointer"
           >
-            Chi tiết từng khoản phí cố định & biến đổi ({calc.lines.length} mục USD — bấm tích chọn/bỏ chọn)
+            <span>
+              Đang áp {calc.lines.filter((l) => l.enabled).length}/{calc.lines.length} khoản phí USD —{' '}
+              {showBreakdown ? 'thu gọn bảng chi tiết' : 'bấm để xem & tích chọn từng khoản'}
+            </span>
             {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
