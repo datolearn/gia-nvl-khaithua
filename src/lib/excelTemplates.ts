@@ -29,6 +29,7 @@ export const STANDARD_TEMPLATE_CATEGORIES = new Set([
   'bao_tan_may',
   'bao_tan_cat_ep',
   'vm_bao_ngoai',
+  'bao_th',
 ]);
 
 /** Made-up round prices: they only show the layout, real prices must not be in this repo. */
@@ -53,6 +54,10 @@ const DEFAULT_SAMPLES: Record<string, unknown[][]> = {
   ],
   vm_bao_ngoai: [
     ['Bao XK luồn dây vm', 'Viền miệng ngoài', '1', 'Bao XK luồn dây vm', 'Khổ 48-50 cm', 'đ/cái', 1000, 1500, 500, 'CP khác', 'Tổng = VM ngoài + CP khác'],
+  ],
+  bao_th: [
+    ['III.1 May miệng', 'May miệng chỉ PP hàng chợ', '1', 'May miệng chỉ PP hàng chợ (≤ 49 cm)', 'Khổ ≤ 49 cm', 'đ/cái', null, 1000, null, '', 'Giá minh họa — tải mẫu hiện hành để lấy số thật'],
+    ['VII. Ghép màng OPP', 'Ghép màng OPP', '1', 'Ghép màng OPP (túi siêu thị / bao / VKD)', 'Nhựa ghép 13 gsm', 'đ/m²', null, 1000, null, '', ''],
   ],
 };
 
